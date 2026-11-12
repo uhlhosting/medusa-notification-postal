@@ -10,6 +10,18 @@ A production-ready Postal notification provider for Medusa. Designed for reliabl
 - License: `MIT`
 - Changelog: [`CHANGELOG.md`](./CHANGELOG.md)
 
+## Versioning and Medusa compatibility
+
+This plugin follows its own [semantic versioning](https://semver.org/); its version does not mirror Medusa's. A plugin changes for its own reasons (features, fixes, security), and Medusa releases do not always require a plugin change, so tying the two would force empty releases and hide real breaking changes.
+
+Compatibility is declared by the exact `@medusajs/*` peer dependency versions in `package.json`. The peers move together, and a change to the supported Medusa version is noted in the release notes. Check the table before upgrading.
+
+| Plugin version | Medusa version |
+| -------------- | -------------- |
+| `1.1.4` and later | `2.22.6` |
+
+Add a row whenever a release changes the supported Medusa version.
+
 ## Options
 
 The package has two sets of options: the **provider** options, under the Notification Module, and the **plugin** options, on the `plugins` entry. See [Usage](#usage) for where each goes.
