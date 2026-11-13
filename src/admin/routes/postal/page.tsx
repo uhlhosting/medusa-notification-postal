@@ -21,6 +21,7 @@ import {
   useDataTable,
   type DataTablePaginationState,
 } from "@medusajs/ui";
+import { FetchError } from "@medusajs/js-sdk";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,6 +37,7 @@ import { formatDateTime } from "../../lib/format";
 import {
   postalHealthKey,
   toPostalMessageId,
+  type PostalHealthResponse,
   type PostalWebhookUrlResponse,
 } from "../../lib/postal-queries";
 
@@ -118,15 +120,6 @@ const WEBHOOK_STATUS_FALLBACK: StatusPresentation = {
   labelKey: "postal.webhooks.unknown",
 };
 
-// Fallback for when the server could not resolve an absolute callback URL: the
-// backend the dashboard talks to, or the page's own origin when it is served
-// from the same host.
-const buildPostalCallbackUrl = (token: string) =>
-  new URL(
-    `/postal/webhooks/${token}`,
-    new URL(import.meta.env.VITE_BACKEND_URL || "/", window.location.origin),
-  ).toString();
-
 const PostalAdminPage = () => {
   const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState("");
@@ -148,11 +141,11 @@ const PostalAdminPage = () => {
   } = useQuery({
     queryKey: postalHealthKey,
     queryFn: () =>
-      sdk.client.fetch<{ status?: string }>("/admin/postal/health"),
+      sdk.client.fetch<PostalHealthResponse>("/admin/postal/health"),
     refetchInterval: 30_000,
     retry: false,
   });
-  const isProviderActive = !isHealthError && health?.status === "ok";
+  const isProviderActive = !isHealthError && health?.health.status === "ok";
 
   const {
     data: notifications = [],
@@ -199,24 +192,26 @@ const PostalAdminPage = () => {
     },
   });
 
-  const { data: webhookUrlData } = useQuery({
+  // The server builds the tokenized URL from its configured origin only
+  // (invariant 10); the page never assembles it from its own location.
+  const { data: webhook, isError: isWebhookUrlError } = useQuery({
     queryKey: ["postal-webhook-url"],
     queryFn: async () => {
       try {
-        return await sdk.client.fetch<PostalWebhookUrlResponse>(
+        const response = await sdk.client.fetch<PostalWebhookUrlResponse>(
           "/admin/postal/webhook-url",
         );
-      } catch {
-        // No token configured yet: the page explains how to set one.
-        return null;
+        return response.webhook;
+      } catch (error) {
+        // 404: no token configured yet, which the page explains.
+        if (error instanceof FetchError && error.status === 404) {
+          return null;
+        }
+        throw error;
       }
     },
+    retry: false,
   });
-
-  const webhookToken = String(webhookUrlData?.token || "").trim();
-  const webhookCallbackUrl =
-    String(webhookUrlData?.callback_url || "").trim() ||
-    (webhookToken ? buildPostalCallbackUrl(webhookToken) : "");
 
   const acceptedCount = useMemo(
     () =>
@@ -530,23 +525,32 @@ const PostalAdminPage = () => {
         description={t("postal.webhooks.endpoint_hint")}
         bodyClassName="flex flex-col gap-y-3"
       >
-        {webhookCallbackUrl ? (
-          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-            <Code className="block min-w-0 flex-1 whitespace-normal break-all">
-              {webhookCallbackUrl}
-            </Code>
-            <Copy content={webhookCallbackUrl} asChild>
-              <Button size="small" variant="secondary">
-                <SquareTwoStack />
-                {t("postal.copy_callback_url")}
-              </Button>
-            </Copy>
+        {isWebhookUrlError ? (
+          <Alert variant="error">{t("postal.webhooks.callback_url_error")}</Alert>
+        ) : webhook ? (
+          <div className="flex flex-col gap-y-3">
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+              <Code className="block min-w-0 flex-1 whitespace-normal break-all">
+                {webhook.callback_url ?? webhook.path}
+              </Code>
+              <Copy content={webhook.callback_url ?? webhook.path} asChild>
+                <Button size="small" variant="secondary">
+                  <SquareTwoStack />
+                  {t("postal.copy_callback_url")}
+                </Button>
+              </Copy>
+            </div>
+            {!webhook.callback_url && (
+              <Text size="small" leading="compact" className="text-ui-fg-subtle">
+                {t("postal.webhooks.callback_origin_missing")}
+              </Text>
+            )}
           </div>
-        ) : (
+        ) : webhook === null ? (
           <Alert variant="warning">
             {t("postal.webhooks.callback_url_missing")}
           </Alert>
-        )}
+        ) : null}
       </PluginSection>
 
       <InlineTip label={t("postal.activity.workflow_metadata")}>

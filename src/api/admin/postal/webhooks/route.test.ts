@@ -22,9 +22,39 @@ test("webhook activity query is strict, paginated and bounded", () => {
     AdminGetPostalWebhookEventsParams.parse({ limit: "100", offset: "50" }),
     { limit: 100, offset: 50 }
   )
-  for (const query of [{ limit: 0 }, { limit: 101 }, { offset: -1 }, { limit: 1.5 }, { fields: "recipient" }, { order: "recipient" }]) {
+  assert.deepEqual(
+    AdminGetPostalWebhookEventsParams.parse({ q: " 42 ", status: "bounced", event_type: "message.bounced" }),
+    { limit: 25, offset: 0, q: "42", status: "bounced", event_type: "message.bounced" }
+  )
+  for (const query of [{ limit: 0 }, { limit: 101 }, { offset: -1 }, { limit: 1.5 }, { fields: "recipient" }, { order: "recipient" }, { status: "opened" }, { q: "" }, { q: "x".repeat(65) }, { recipient: "a@example.com" }]) {
     assert.equal(AdminGetPostalWebhookEventsParams.safeParse(query).success, false)
   }
+})
+
+test("admin webhook route applies status, event type and message id filters", async () => {
+  let filters: unknown
+  const service = {
+    listAndCountPostalWebhookEvents: async (filter: unknown) => {
+      filters = filter
+      return [[], 0]
+    },
+  }
+  const { res, response } = createResponse()
+
+  await GET(
+    {
+      scope: { resolve: () => service },
+      validatedQuery: { limit: 25, offset: 0, q: "4_2%", status: "failed", event_type: "message.delivery_failed" },
+    } as any,
+    res
+  )
+
+  assert.deepEqual(filters, {
+    status: "failed",
+    event_type: "message.delivery_failed",
+    message_id: { $ilike: "%4\\_2\\%%" },
+  })
+  assert.deepEqual(response.body, { events: [], count: 0, limit: 25, offset: 0 })
 })
 
 test("admin webhook route lists and counts redacted activity through the module service", async () => {

@@ -14,7 +14,14 @@ import { postalSettingsSchema } from "./admin/plugin-settings/postal/validators"
 import { postalSendTestSchema } from "./admin/postal/send-test/validators"
 import { postalWebhookSchema } from "./postal/webhooks/[token]/validators"
 import { postalActivityQuerySchema } from "./dashboard/postal/activity/validators"
-import { AdminGetPostalWebhookEventsParams } from "./admin/postal/webhooks/validators"
+import {
+  AdminGetPostalWebhookEventsParams,
+  adminPostalWebhookEventsQueryConfig,
+} from "./admin/postal/webhooks/validators"
+import {
+  AdminGetPostalNotificationsParams,
+  adminPostalNotificationsQueryConfig,
+} from "./admin/postal/notifications/validators"
 import { authenticateDashboardPostalActivity, POSTAL_ACTIVITY_MATCHER } from "../lib/dashboard-postal-capability"
 import {
   hasValidPostalSignature,
@@ -107,6 +114,11 @@ export const verifyPostalWebhookSignature = (
 const authenticateAdmin = () =>
   authenticate("user", ["session", "bearer", "api-key"])
 
+// A test send may carry an html and a text body of up to 2 MiB each (see
+// send-test/validators.ts); the default 100 kB JSON limit would reject it
+// with 413 before validation.
+export const POSTAL_SEND_TEST_BODY_LIMIT = "5mb"
+
 export default defineMiddlewares({
   routes: [
     {
@@ -115,40 +127,54 @@ export default defineMiddlewares({
     },
     {
       matcher: POSTAL_ACTIVITY_MATCHER,
-      method: "GET",
+      methods: ["GET"],
       middlewares: [validateAndTransformQuery(postalActivityQuerySchema, {})],
     },
     {
       matcher: "/admin/postal/health",
-      method: "GET",
+      methods: ["GET"],
       middlewares: [authenticateAdmin()],
     },
     {
       matcher: "/admin/postal/messages/:id",
-      method: "GET",
+      methods: ["GET"],
       middlewares: [authenticateAdmin()],
     },
     {
-      matcher: "/admin/postal/webhooks",
-      method: "GET",
+      matcher: "/admin/postal/notifications",
+      methods: ["GET"],
       middlewares: [
         authenticateAdmin(),
-        validateAndTransformQuery(AdminGetPostalWebhookEventsParams, {}),
+        validateAndTransformQuery(
+          AdminGetPostalNotificationsParams,
+          adminPostalNotificationsQueryConfig
+        ),
+      ],
+    },
+    {
+      matcher: "/admin/postal/webhooks",
+      methods: ["GET"],
+      middlewares: [
+        authenticateAdmin(),
+        validateAndTransformQuery(
+          AdminGetPostalWebhookEventsParams,
+          adminPostalWebhookEventsQueryConfig
+        ),
       ],
     },
     {
       matcher: "/admin/postal/webhook-url",
-      method: "GET",
+      methods: ["GET"],
       middlewares: [authenticateAdmin()],
     },
     {
       matcher: "/admin/plugin-settings/postal",
-      method: "GET",
+      methods: ["GET"],
       middlewares: [authenticateAdmin()],
     },
     {
       matcher: "/admin/plugin-settings/postal",
-      method: "POST",
+      methods: ["POST"],
       middlewares: [
         authenticateAdmin(),
         validateAndTransformBody(postalSettingsSchema),
@@ -156,7 +182,8 @@ export default defineMiddlewares({
     },
     {
       matcher: "/admin/postal/send-test",
-      method: "POST",
+      methods: ["POST"],
+      bodyParser: { sizeLimit: POSTAL_SEND_TEST_BODY_LIMIT },
       middlewares: [
         authenticateAdmin(),
         validateAndTransformBody(postalSendTestSchema),
@@ -164,13 +191,13 @@ export default defineMiddlewares({
     },
     {
       matcher: "/postal/webhooks/:token",
-      method: "POST",
+      methods: ["POST"],
       // preserveRawBody exposes the exact bytes Postal signed as req.rawBody.
       bodyParser: { sizeLimit: "512kb", preserveRawBody: true },
       middlewares: [
         authenticatePostalWebhook,
         verifyPostalWebhookSignature,
-        validateAndTransformBody(postalWebhookSchema)
+        validateAndTransformBody(postalWebhookSchema),
       ],
     },
   ],

@@ -18,19 +18,27 @@ export type PostalSettingsResponse = {
     base_url: boolean;
     webhook_token: boolean;
   };
-  pending_restart?: boolean;
+  pending_restart: boolean;
 };
 
+// What `GET /admin/postal/webhook-url` returns: the tokenized path and, when the
+// backend origin is configured, the absolute URL. Never a bare token. A missing
+// token answers 404.
 export type PostalWebhookUrlResponse = {
-  token?: string;
-  path?: string;
-  callback_url?: string | null;
+  webhook: {
+    path: string;
+    callback_url: string | null;
+  };
+};
+
+// What `GET /admin/postal/health` returns (503 with `unavailable`).
+export type PostalHealthResponse = {
+  health: { status: "ok" | "unavailable"; auth_type?: string; mode?: string };
 };
 
 // What `POST /admin/postal/send-test` returns. `delivery.to` is always a list;
 // the top-level `to` echoes whatever form the caller sent.
 export type PostalTestSendResponse = {
-  success: boolean;
   workflow_run_id: string;
   to: string | string[];
   delivery: {
@@ -53,8 +61,9 @@ export type PostalMessageDelivery = {
 };
 
 export type PostalMessageResponse = {
-  id: number;
   message: {
+    id: number;
+    deliveries: PostalMessageDelivery[];
     status?: {
       status?: string | null;
       held?: boolean | null;
@@ -71,7 +80,6 @@ export type PostalMessageResponse = {
       tag?: string | null;
     } | null;
   };
-  deliveries: PostalMessageDelivery[];
 };
 
 export const postalMessageKey = (id: string) => ["postal-message", id] as const;
@@ -101,8 +109,12 @@ export const usePostalMessage = (id: string | null) =>
 export const usePostalSettings = () =>
   useQuery<PostalSettingsResponse>({
     queryKey: postalSettingsKey,
-    queryFn: () =>
-      sdk.client.fetch<PostalSettingsResponse>("/admin/plugin-settings/postal"),
+    queryFn: async () =>
+      (
+        await sdk.client.fetch<{ settings: PostalSettingsResponse }>(
+          "/admin/plugin-settings/postal",
+        )
+      ).settings,
   });
 
 export const isPostalConfigured = (

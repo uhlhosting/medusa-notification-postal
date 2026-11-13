@@ -42,7 +42,7 @@ try {
 }
 
 const createResponse = () => {
-  const output: { status?: number; payload?: Record<string, unknown> } = {}
+  const output: { status: number; payload?: Record<string, unknown> } = { status: 200 }
   const response = {
     status(status: number) {
       output.status = status
@@ -57,7 +57,7 @@ const createResponse = () => {
   return { output, response }
 }
 
-test("send test route calls workflow and returns success", async () => {
+test("send test route runs the workflow under a unique transaction id and returns the delivery", async () => {
   mockWorkflow.runCount = 0
   mockWorkflow.lastInput = null
   mockWorkflow.returnDelivery = {
@@ -91,7 +91,7 @@ test("send test route calls workflow and returns success", async () => {
 
   assert.equal(mockWorkflow.runCount, 1)
   assert.equal(output.status, 200)
-  assert.equal(output.payload?.success, true)
+  assert.deepEqual(Object.keys(output.payload ?? {}).sort(), ["delivery", "to", "workflow_run_id"])
   const runId = output.payload?.workflow_run_id as string
   assert.match(runId, /^postaltest_[0-9A-Z]{26}$/)
   // The trace id is the Medusa transaction id of the run.
@@ -159,4 +159,22 @@ test("send test route echoes the resolved recipients when the caller sent none",
   await POST({ scope: {}, validatedBody: {} } as any, response as any)
 
   assert.deepEqual(output.payload?.to, ["ops@example.com"])
+})
+
+test("send test route never reuses a run id, so rapid tests are not deduplicated", async () => {
+  mockWorkflow.returnDelivery = {
+    id: "noti_4",
+    to: ["ops@example.com"],
+    subject: "Postal test from Medusa Admin",
+    delivered_at: "2026-11-13T10:00:00.000Z",
+  }
+  const ids = new Set<string>()
+
+  for (let index = 0; index < 20; index++) {
+    const { output, response } = createResponse()
+    await POST({ scope: {}, validatedBody: { to: "ops@example.com" } } as any, response as any)
+    ids.add(output.payload?.workflow_run_id as string)
+  }
+
+  assert.equal(ids.size, 20)
 })

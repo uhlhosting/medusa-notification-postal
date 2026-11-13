@@ -5,6 +5,7 @@ import {
   AbstractNotificationProviderService,
   MedusaError,
 } from "@medusajs/framework/utils"
+import { parsePostalMessageId } from "../message-id"
 import {
   Logger,
   Attachment,
@@ -436,14 +437,14 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
 
   async getMessageDetails(id: string | number) {
     return await this.fetchPostalApi("messages/message", {
-      id: this.normalizePostalLookupId(id),
+      id: parsePostalMessageId(id),
       _expansions: true,
     })
   }
 
   async getMessageDeliveries(id: string | number) {
     return await this.requestPostalApi("messages/deliveries", {
-      id: this.normalizePostalLookupId(id),
+      id: parsePostalMessageId(id),
     }, isPostalApiList)
   }
 
@@ -552,6 +553,15 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
           body = await response.json() as PostalApiResult
         }
         const data = body?.data
+        // A purged or unknown message is a missing resource, not a provider
+        // failure. The fixed message never echoes the provider body.
+        if (
+          body?.status === "error" &&
+          isPostalApiObject(data) &&
+          data.code === "MessageNotFound"
+        ) {
+          throw new MedusaError(MedusaError.Types.NOT_FOUND, "Postal message was not found")
+        }
         if (!response.ok || body?.status === "error" || !accepts(data)) {
           throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `Postal API request failed (HTTP ${response.status})`)
         }
@@ -848,17 +858,6 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     return null
   }
 
-  private normalizePostalLookupId(id: string | number) {
-    const normalized = Number.parseInt(String(id), 10)
-    if (!Number.isFinite(normalized) || String(normalized) !== String(id).trim()) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Postal message lookup requires the numeric per-recipient message id stored by API sends"
-      )
-    }
-
-    return normalized
-  }
 
   protected normalizeEmails(value: unknown): string[] {
     if (!value) {

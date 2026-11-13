@@ -167,7 +167,7 @@ export const PostalMessageDrawer = ({
                 <Text size="small" leading="compact" weight="plus">
                   {t("postal.message.deliveries")}
                 </Text>
-                {data.deliveries.length === 0 ? (
+                {data.message.deliveries.length === 0 ? (
                   <Text
                     size="small"
                     leading="compact"
@@ -176,7 +176,7 @@ export const PostalMessageDrawer = ({
                     {t("postal.message.no_deliveries")}
                   </Text>
                 ) : (
-                  data.deliveries.map((delivery) => (
+                  data.message.deliveries.map((delivery) => (
                     <DeliveryAttempt key={delivery.id} delivery={delivery} />
                   ))
                 )}

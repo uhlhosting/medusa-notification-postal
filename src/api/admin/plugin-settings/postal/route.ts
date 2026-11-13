@@ -1,20 +1,34 @@
-import { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import type {
+  AuthenticatedMedusaRequest,
+  MedusaResponse,
+} from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { savePostalSettingsWorkflow } from "../../../../workflows/save-postal-settings"
 import {
   POSTAL_SETTINGS_ID,
   getEffectivePostalSettings,
   toPublicPostalSettings,
-  type PostalSettingRow
+  type PostalPublicSettingsSnapshot,
+  type PostalSettingRow,
 } from "../../../../modules/postal/settings"
-import { type PostalSettingsBody } from "./validators"
+import type { PostalSettingsBody } from "./validators"
+
+export type AdminPostalSettingsResponse = {
+  settings: PostalPublicSettingsSnapshot & {
+    /**
+     * Set by every accepted save and cleared once the provider runs on the
+     * saved values (invariant 24). The admin UI shows a restart notice.
+     */
+    pending_restart: boolean
+  }
+}
 
 export async function GET(
   req: AuthenticatedMedusaRequest,
-  res: MedusaResponse
+  res: MedusaResponse<AdminPostalSettingsResponse>
 ) {
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
-  const { data: settingsRows } = await query.graph({
+  const { data: rows } = await query.graph({
     entity: "postal_setting",
     fields: [
       "id",
@@ -28,45 +42,29 @@ export async function GET(
       id: POSTAL_SETTINGS_ID,
     },
   })
-
-  const settings = getEffectivePostalSettings(settingsRows[0] as PostalSettingRow | undefined)
+  const row = rows[0] as PostalSettingRow | undefined
 
   res.json({
-    ...toPublicPostalSettings(settings),
-    // Set by a save, cleared by the boot loader once the process has restarted
-    // and picked the saved values up. The admin UI shows a restart notice.
-    pending_restart: Boolean(
-      (settingsRows[0] as PostalSettingRow | undefined)?.pending_restart
-    ),
-    diagnostics: {
-      settings_source: "db_over_env",
+    settings: {
+      ...toPublicPostalSettings(getEffectivePostalSettings(row)),
+      pending_restart: Boolean(row?.pending_restart),
     },
   })
 }
 
 export async function POST(
   req: AuthenticatedMedusaRequest<PostalSettingsBody>,
-  res: MedusaResponse
+  res: MedusaResponse<AdminPostalSettingsResponse>
 ) {
-  const body = req.validatedBody
-  const { result, errors } = await savePostalSettingsWorkflow(req.scope).run({
-    input: body.settings,
-    throwOnError: false,
+  const { result } = await savePostalSettingsWorkflow(req.scope).run({
+    input: req.validatedBody,
   })
 
-  if (errors?.length) {
-    throw errors[0].error
-  }
-
-  return res.json({
-    ok: true,
-    action: "save",
-    code: "postal_settings_saved",
-    type: "postal_settings_result",
-    status: 200,
-    settings: toPublicPostalSettings(result.settings),
-    requires_restart: true,
-    ready_for_test: result.ready_for_test,
-    validation_error: result.validation_error,
+  res.json({
+    settings: {
+      ...toPublicPostalSettings(result.settings),
+      // Every accepted save needs a restart to reach the provider.
+      pending_restart: true,
+    },
   })
 }

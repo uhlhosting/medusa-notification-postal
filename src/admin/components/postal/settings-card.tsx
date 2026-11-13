@@ -31,15 +31,12 @@ export const PostalSettingsCard = () => {
         method: "POST",
         // The API key is deliberately absent: secrets come from the
         // environment and are never accepted from the admin UI.
-        body: {
-          action: "save",
-          settings: toPostalSettingsPayload({
-            auth_type: "smtp-api",
-            from: valueOf("from"),
-            base_url: valueOf("base_url"),
-            test_to: valueOf("test_to"),
-          }),
-        },
+        body: toPostalSettingsPayload({
+          auth_type: "smtp-api",
+          from: valueOf("from"),
+          base_url: valueOf("base_url"),
+          test_to: valueOf("test_to"),
+        }),
       }),
     onSuccess: async () => {
       toast.success(t("postal.toast.saved"));

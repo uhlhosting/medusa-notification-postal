@@ -17,7 +17,7 @@ test("the admin save payload is accepted by the strict settings schema", () => {
   const settings = toPostalSettingsPayload(pageForm)
   assert.equal("api_key" in settings, false)
 
-  const result = postalSettingsSchema.safeParse({ action: "save", settings })
+  const result = postalSettingsSchema.safeParse(settings)
   assert.equal(result.success, true, JSON.stringify(result.error?.issues))
 })
 
@@ -55,8 +55,12 @@ test("the strict schemas still reject what the page used to send", () => {
       .success,
     false
   )
+  assert.equal(postalSettingsSchema.safeParse(pageForm).success, false)
   assert.equal(
-    postalSettingsSchema.safeParse({ action: "save", settings: pageForm }).success,
+    postalSettingsSchema.safeParse({
+      action: "save",
+      settings: toPostalSettingsPayload(pageForm),
+    }).success,
     false
   )
   assert.equal(

@@ -1,33 +1,42 @@
-import {
+import type {
   AuthenticatedMedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
+import { MedusaError } from "@medusajs/framework/utils"
+import type { PostalNotificationService } from "../../../../providers/postal/services/postal"
 import { resolvePostalProvider } from "../../../../providers/postal/resolve-provider"
 
+export type AdminPostalHealthResponse = {
+  health:
+    | { status: "ok"; auth_type: string; mode: string }
+    | { status: "unavailable" }
+}
+
+// Reports whether the Postal provider is registered with the Notification
+// module, not whether the Postal server is reachable (invariant 18).
 export const GET = async (
   req: AuthenticatedMedusaRequest,
-  res: MedusaResponse
+  res: MedusaResponse<AdminPostalHealthResponse>
 ) => {
-  try {
-    const service = resolvePostalProvider(req.scope)
-    const runtime = service.getHealthSnapshot()
+  let service: PostalNotificationService
 
-    return res.status(200).json({
-      code: "postal_provider_active",
-      type: "postal_health_status",
-      status: "ok",
-      message: "Postal notification provider is active",
-      auth_type: runtime.auth_type,
-      mode: runtime.mode,
-      timestamp: new Date().toISOString(),
-    })
-  } catch {
-    return res.status(503).json({
-      code: "postal_provider_unavailable",
-      type: "postal_health_status",
-      status: "error",
-      message: "Postal notification provider is not loaded",
-      timestamp: new Date().toISOString(),
-    })
+  try {
+    service = resolvePostalProvider(req.scope)
+  } catch (error) {
+    // Only "provider not loaded / unsupported registry" means unavailable;
+    // anything else is a real failure for the error handler.
+    if (
+      error instanceof MedusaError &&
+      error.type === MedusaError.Types.UNEXPECTED_STATE
+    ) {
+      res.status(503).json({ health: { status: "unavailable" } })
+      return
+    }
+
+    throw error
   }
+
+  const { auth_type, mode } = service.getHealthSnapshot()
+
+  res.json({ health: { status: "ok", auth_type, mode } })
 }

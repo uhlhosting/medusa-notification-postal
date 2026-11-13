@@ -3,16 +3,19 @@ import { MedusaError } from "@medusajs/framework/utils"
 import type PostalPluginModuleService from "./service"
 import type { PostalWebhookEventRow } from "./types"
 
-export type PostalWebhookStatus =
-  | "sent"
-  | "delayed"
-  | "failed"
-  | "held"
-  | "bounced"
-  | "clicked"
-  | "loaded"
-  | "dns_error"
-  | "unknown"
+export const POSTAL_WEBHOOK_STATUSES = [
+  "sent",
+  "delayed",
+  "failed",
+  "held",
+  "bounced",
+  "clicked",
+  "loaded",
+  "dns_error",
+  "unknown",
+] as const
+
+export type PostalWebhookStatus = (typeof POSTAL_WEBHOOK_STATUSES)[number]
 
 /**
  * A callback reduced to allowlisted delivery metadata. This is all that

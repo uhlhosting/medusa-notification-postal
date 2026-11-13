@@ -37,7 +37,8 @@ test("postal settings GET returns public settings without secrets", async () => 
     } as any
     const res = {
       json(payload: any) {
-        responseBody.payload = payload
+        assert.deepEqual(Object.keys(payload), ["settings"])
+        responseBody.payload = payload.settings
         return payload
       },
     } as any
@@ -59,7 +60,7 @@ test("postal settings GET returns public settings without secrets", async () => 
       JSON.stringify(responseBody.payload).includes("postal-secret"),
       false
     )
-    assert.equal(responseBody.payload.diagnostics.settings_source, "db_over_env")
+    assert.equal(responseBody.payload.pending_restart, false)
   } finally {
     for (const [key, value] of Object.entries(previousEnv)) {
       if (value === undefined) {
@@ -81,7 +82,7 @@ const callGet = async (rows: Array<Record<string, unknown>>) => {
   } as any
   const res = {
     json(payload: any) {
-      responseBody.payload = payload
+      responseBody.payload = payload.settings
       return payload
     },
   } as any
@@ -112,4 +113,61 @@ test("postal settings GET reports a pending restart until the boot loader clears
     (await callGet([{ ...saved, pending_restart: false }])).pending_restart,
     false
   )
+})
+
+test("postal settings POST runs the save workflow with the body and returns public settings", async () => {
+  const Module = require("node:module")
+  const originalRequire = Module.prototype.require
+  const runs: any[] = []
+  Module.prototype.require = function (id: string) {
+    if (id.includes("workflows/save-postal-settings")) {
+      return {
+        savePostalSettingsWorkflow: () => ({
+          run: async (args: any) => {
+            runs.push(args)
+            return {
+              result: {
+                settings: {
+                  provider_id: "postal",
+                  auth_type: "smtp-api",
+                  from: "saved@example.com",
+                  base_url: "https://postal.example.com",
+                  test_to: "",
+                  api_key: "postal-secret-api-key",
+                  webhook_token: "postal-secret-webhook-token",
+                  configured: { from: true, api_key: true, base_url: true, webhook_token: true },
+                },
+                ready_for_test: true,
+                validation_error: null,
+              },
+            }
+          },
+        }),
+      }
+    }
+    return originalRequire.apply(this, arguments as any)
+  }
+  let POST: any
+  try {
+    delete require.cache[require.resolve("./route")]
+    POST = require("./route").POST
+  } finally {
+    Module.prototype.require = originalRequire
+  }
+
+  const body = { from: "saved@example.com", base_url: "https://postal.example.com" }
+  let payload: any
+  await POST({ scope: {}, validatedBody: body } as any, {
+    json(value: any) {
+      payload = value
+      return value
+    },
+  } as any)
+
+  // Default throwOnError: a failed save rejects through the error handler.
+  assert.deepEqual(runs, [{ input: body }])
+  assert.deepEqual(Object.keys(payload), ["settings"])
+  assert.equal(payload.settings.from, "saved@example.com")
+  assert.equal(payload.settings.pending_restart, true)
+  assert.equal(JSON.stringify(payload).includes("postal-secret"), false)
 })

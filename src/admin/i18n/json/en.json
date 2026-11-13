@@ -146,6 +146,8 @@
   "postal.webhooks.empty_description": "Add the callback URL below as a webhook in Postal to see delivery events here.",
   "postal.webhooks.endpoint_hint": "In Postal, add a webhook for this server that POSTs to the URL below. It contains a secret token, so treat it like a password.",
   "postal.webhooks.callback_url_missing": "No webhook token is configured. Set POSTAL_WEBHOOK_TOKEN in the backend environment and restart.",
+  "postal.webhooks.callback_origin_missing": "This is the callback path. Set MEDUSA_BACKEND_URL in the backend environment to show the full URL, or prefix the path with your backend's public origin.",
+  "postal.webhooks.callback_url_error": "The webhook callback URL could not be loaded.",
   "postal.pagination.of": "of",
   "postal.pagination.results": "results",
   "postal.pagination.pages": "pages",

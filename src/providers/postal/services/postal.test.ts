@@ -642,7 +642,6 @@ test("helper methods normalize addresses, attachments, and health snapshots", ()
   const normalizeEmails = (service as any).normalizeEmails.bind(service)
   const normalizeAttachments = (service as any).normalizeAttachments.bind(service)
   const getFirstRecipientMessage = (service as any).getFirstRecipientMessage.bind(service)
-  const normalizePostalLookupId = (service as any).normalizePostalLookupId.bind(service)
 
   assert.deepEqual(normalizeEmails([" user@example.com ", { email: "ops@example.com" }, "", null]), [
     "user@example.com",
@@ -675,8 +674,6 @@ test("helper methods normalize addresses, attachments, and health snapshots", ()
       token: "tok_123",
     }
   )
-  assert.equal(normalizePostalLookupId("42"), 42)
-  assert.throws(() => normalizePostalLookupId(" 42x "), MedusaError)
   assert.deepEqual(service.getHealthSnapshot(), {
     auth_type: "smtp-api",
     mode: "api",
@@ -1492,4 +1489,51 @@ test("sandbox fails closed on a malformed test recipient", async () => {
       assert.equal(calls.length, 0)
     }
   )
+})
+
+test("message lookups map Postal's MessageNotFound to NOT_FOUND without echoing the body", async () => {
+  const service = createService()
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      status: "error",
+      data: { code: "MessageNotFound", message: "No message found matching id private@example.com" },
+    }),
+  })) as unknown as typeof fetch
+
+  try {
+    await assert.rejects(
+      service.getMessageDetails("42"),
+      (error: MedusaError) =>
+        error instanceof MedusaError &&
+        error.type === MedusaError.Types.NOT_FOUND &&
+        error.message === "Postal message was not found"
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("message lookups reject non-numeric ids before calling Postal", async () => {
+  const service = createService()
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    throw new Error("must not be called")
+  }) as unknown as typeof fetch
+
+  try {
+    await assert.rejects(
+      service.getMessageDeliveries(" 42x "),
+      (error: MedusaError) =>
+        error instanceof MedusaError &&
+        error.type === MedusaError.Types.INVALID_DATA
+    )
+    assert.equal(calls, 0)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
