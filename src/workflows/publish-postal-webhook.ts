@@ -1,12 +1,29 @@
-import { createStep, StepResponse, createWorkflow, WorkflowResponse } from "@medusajs/framework/workflows-sdk"
-import PostalPluginModuleService from "../modules/postal/service"
-import { publishPostalWebhookEvent } from "./steps/record-postal-webhook"
-const publishPostalWebhookStep = createStep("publish-postal-webhook", async (id: string, { container }) => {
-  const service = container.resolve<PostalPluginModuleService>("postalPlugin")
-  const event = await service.retrievePostalWebhookEvent(id)
-  await publishPostalWebhookEvent(service as any, event as any, container)
-  return new StepResponse({ id })
-})
-export const publishPostalWebhookWorkflow = createWorkflow("publish-postal-webhook", function (id: string) {
-  return new WorkflowResponse(publishPostalWebhookStep(id))
-})
+import {
+  createWorkflow,
+  WorkflowResponse,
+  type ReturnWorkflow,
+} from "@medusajs/framework/workflows-sdk"
+import {
+  publishPostalWebhookStep,
+  type PublishPostalWebhookStepInput,
+  type PublishPostalWebhookStepResult,
+} from "./steps/publish-postal-webhook"
+
+export type PublishPostalWebhookWorkflowInput = PublishPostalWebhookStepInput
+export type PublishPostalWebhookWorkflowResult = PublishPostalWebhookStepResult
+
+/**
+ * Publishes one recorded Postal callback on the event bus. Run by the
+ * `postal-webhook-publication` job for receipts whose publication failed or
+ * whose claim expired.
+ */
+export const publishPostalWebhookWorkflow: ReturnWorkflow<
+  PublishPostalWebhookWorkflowInput,
+  PublishPostalWebhookWorkflowResult,
+  []
+> = createWorkflow(
+  "publish-postal-webhook",
+  function (input: PublishPostalWebhookWorkflowInput) {
+    return new WorkflowResponse(publishPostalWebhookStep(input))
+  }
+)

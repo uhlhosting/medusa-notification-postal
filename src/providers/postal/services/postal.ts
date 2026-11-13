@@ -1,9 +1,11 @@
 import type PostalPluginModuleService from "../../../modules/postal/service"
+import type { PostalAuthType } from "../../../modules/postal/settings"
 import { BlockList, isIP } from "node:net"
 import {
   AbstractNotificationProviderService,
   MedusaError,
 } from "@medusajs/framework/utils"
+import { parsePostalMessageId } from "../message-id"
 import {
   Logger,
   Attachment,
@@ -14,6 +16,7 @@ import {
   normalizePostalCustomArgs,
   resolvePostalTemplate,
   resolvePostalSender,
+  stripHtml,
 } from "../templates"
 import { isSingleEmailAddress } from "../address"
 // The webhook side matches this exact prefix to attribute callbacks back to the
@@ -22,9 +25,7 @@ import { POSTAL_WEBHOOK_TAG_PREFIX } from "../../../modules/postal/webhooks"
 
 const CRLF_REGEX = /[\r\n]/
 
-type PostalAuthType = "smtp-api"
-
-interface PostalOptions {
+export type PostalOptions = {
   auth_type?: PostalAuthType
   base_url?: string
   api_key?: string
@@ -48,6 +49,8 @@ type PostalApiData = Record<string, unknown>
 // no delivery attempts yet), so each caller states the shape it expects.
 const isPostalApiObject = (value: unknown): value is PostalApiData =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value)
+
+export const POSTAL_MESSAGE_EXPANSIONS = ["status", "details"] as const
 
 const isPostalApiList = (value: unknown): value is PostalApiData[] =>
   Array.isArray(value)
@@ -135,6 +138,98 @@ export const resolveRequestTimeoutMs = (option?: unknown): number => {
   return Math.min(Math.max(raw, POSTAL_MIN_TIMEOUT_MS), POSTAL_MAX_TIMEOUT_MS)
 }
 
+type PostalProviderConfig = {
+  authType: PostalAuthType
+  baseUrl: string
+  apiKey: string
+  from: string
+  requestTimeoutOption?: number | string
+}
+
+const invalidOption = (message: string) =>
+  new MedusaError(MedusaError.Types.INVALID_DATA, message)
+
+/**
+ * Validates the provider options and returns the normalised configuration.
+ * The single source for both `validateOptions` (run by Medusa when it loads the
+ * provider) and the constructor. A `localhost` or private-address `base_url` is
+ * not refused here: that check runs per request (invariant 11), so it cannot
+ * take the whole Notification module down at boot.
+ */
+const parsePostalOptions = (
+  options: Record<string, unknown> | null | undefined
+): PostalProviderConfig => {
+  const authType = String(options?.auth_type ?? "smtp-api").trim()
+  const baseUrl = String(options?.base_url ?? "").trim().replace(/\/$/, "")
+  const apiKey = String(options?.api_key ?? "").trim()
+  const from = String(options?.from ?? "").trim()
+  const timeout = options?.request_timeout_ms
+
+  if (authType !== "smtp-api") {
+    throw invalidOption("Postal notification provider only supports API auth mode.")
+  }
+
+  if (!from) {
+    throw invalidOption("Postal notification provider requires 'from'")
+  }
+
+  if (!isSingleEmailAddress(from)) {
+    throw invalidOption("Postal 'from' must be one plain ASCII email address")
+  }
+
+  if (!baseUrl) {
+    throw invalidOption("Postal API mode requires 'base_url'")
+  }
+
+  let parsedBaseUrl: URL
+  try {
+    parsedBaseUrl = new URL(baseUrl)
+  } catch {
+    throw invalidOption("Postal 'base_url' must be a valid absolute URL")
+  }
+  if (
+    (parsedBaseUrl.protocol !== "http:" && parsedBaseUrl.protocol !== "https:") ||
+    parsedBaseUrl.username ||
+    parsedBaseUrl.password ||
+    parsedBaseUrl.search ||
+    parsedBaseUrl.hash
+  ) {
+    throw invalidOption(
+      "Postal 'base_url' must use http/https without credentials, query or fragment"
+    )
+  }
+
+  if (!apiKey) {
+    throw invalidOption("Postal API mode requires 'api_key'")
+  }
+
+  if (
+    timeout !== undefined &&
+    timeout !== null &&
+    timeout !== "" &&
+    typeof timeout !== "number" &&
+    !(typeof timeout === "string" && /^\s*\d+\s*$/.test(timeout))
+  ) {
+    throw invalidOption("Postal 'request_timeout_ms' must be a number of milliseconds")
+  }
+
+  return {
+    authType: "smtp-api",
+    baseUrl,
+    apiKey,
+    from,
+    requestTimeoutOption: timeout as number | string | undefined,
+  }
+}
+
+const sameUrl = (left: string, right: string) => {
+  try {
+    return new URL(left).href === new URL(right).href
+  } catch {
+    return false
+  }
+}
+
 const TRUTHY = new Set(["1", "true", "yes", "on"])
 
 export const SANDBOX_HEADER = "X-Postal-Sandbox"
@@ -168,110 +263,65 @@ export type PostalSandboxConfig = {
  * instead. Silently swallowing real mail is a worse failure than the one this
  * fixes, so the switch fails closed and non-production environments opt in.
  *
- * The recipient is POSTAL_TEST_TO, the address the admin's Postal settings
- * already call the test recipient. The module's boot loader copies the saved
- * setting into the environment, so this follows the admin UI without a provider
- * having to read the database.
+ * The recipient is the test recipient the admin's Postal settings show: the
+ * saved `test_to` this process booted with, otherwise POSTAL_TEST_TO. The
+ * provider resolves it once at construction and passes it in.
  */
-export const resolvePostalSandbox = (): PostalSandboxConfig => {
+export const resolvePostalSandbox = (recipient: string): PostalSandboxConfig => {
   const flag = String(process.env.POSTAL_SANDBOX || "").trim().toLowerCase()
 
   return {
     enabled: TRUTHY.has(flag),
-    recipient: String(process.env.POSTAL_TEST_TO || "").trim(),
+    recipient: recipient.trim(),
   }
 }
 
 export class PostalNotificationService extends AbstractNotificationProviderService {
   static readonly identifier = "notification-postal"
 
-  protected config_: {
-    authType: PostalAuthType
-    baseUrl: string
-    apiKey: string
-    from: string
-    requestTimeoutOption?: number | string
-  }
-  protected settingsService_?: PostalPluginModuleService
-  protected settingsAcknowledgment_?: Promise<boolean>
+  protected config_: PostalProviderConfig
+  protected sandboxRecipient_: string
   protected logger_: Pick<Logger, "info"> & Partial<Pick<Logger, "warn">>
 
+  /**
+   * Settles once this process has acknowledged the boot settings snapshot
+   * (true) or has nothing to acknowledge / failed to (false). It never
+   * rejects. The admin settings route awaits it so the restart notice reflects
+   * the running process on the first read after a restart.
+   */
+  readonly bootAcknowledgment: Promise<boolean>
+
   constructor(
-    container: { logger: Pick<Logger, "info"> & Partial<Pick<Logger, "warn">>; postalPlugin?: PostalPluginModuleService },
+    container: {
+      logger: Pick<Logger, "info"> & Partial<Pick<Logger, "warn">>
+      postalPlugin?: PostalPluginModuleService
+    },
     options: PostalOptions
   ) {
     super()
-    const { logger } = container
+    this.config_ = parsePostalOptions(options)
+    this.logger_ = container.logger
 
-    const authType = (options.auth_type || "smtp-api").trim() as PostalAuthType
-    const baseUrl = (options.base_url || "").trim().replace(/\/$/, "")
-    const apiKey = (options.api_key || "").trim()
-    const from = (options.from || "").trim()
+    // The Postal module is optional: without `dependencies: ["postalPlugin"]`
+    // on the Notification module the provider runs on its options and the
+    // environment alone. The container cradle throws for an unregistered key
+    // and reports registrations through own-property checks, so the
+    // registration is checked rather than resolved blindly.
+    const settingsService = Object.prototype.hasOwnProperty.call(
+      container,
+      "postalPlugin"
+    )
+      ? container.postalPlugin
+      : undefined
+    const snapshot = settingsService?.bootSettings
 
-    if (authType !== "smtp-api") {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Postal notification provider only supports API auth mode."
-      )
-    }
-
-    if (!from) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Postal notification provider requires 'from'"
-      )
-    }
-
-    if (!baseUrl) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Postal API mode requires 'base_url'"
-      )
-    }
-
-    let parsedBaseUrl: URL
-    try {
-      parsedBaseUrl = new URL(baseUrl)
-    } catch {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Postal 'base_url' must be a valid absolute URL"
-      )
-    }
-    if ((parsedBaseUrl.protocol !== "http:" && parsedBaseUrl.protocol !== "https:") || parsedBaseUrl.username || parsedBaseUrl.password || parsedBaseUrl.search || parsedBaseUrl.hash) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Postal 'base_url' must use http/https without credentials, query or fragment"
-      )
-    }
-
-    if (!apiKey) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Postal API mode requires 'api_key'"
-      )
-    }
-
-    this.config_ = {
-      authType,
-      baseUrl,
-      apiKey,
-      from,
-      requestTimeoutOption: options.request_timeout_ms,
-    }
-    this.logger_ = logger
-    try { this.settingsService_ = container.postalPlugin } catch {
-      throw new MedusaError(MedusaError.Types.INVALID_DATA, "Postal provider requires Notification dependencies: ['postalPlugin'] when using persisted settings")
-    }
-    const snapshot = this.settingsService_?.bootSettings
     if (snapshot && "unavailable" in snapshot) {
       throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, "Postal persisted settings are unavailable")
     }
+
     if (snapshot) {
       const savedBase = snapshot.base_url.trim().replace(/\/$/, "")
-      let matches = !savedBase
-      try { matches ||= new URL(savedBase).href === parsedBaseUrl.href } catch { matches = false }
-      if (!matches) {
+      if (savedBase && !sameUrl(savedBase, this.config_.baseUrl)) {
         throw new MedusaError(MedusaError.Types.INVALID_DATA, "Saved Postal destination must match the operator-approved provider base_url; restart acknowledgment remains pending")
       }
       if (snapshot.auth_type !== "smtp-api") {
@@ -280,33 +330,39 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       if (snapshot.from_address && !isSingleEmailAddress(snapshot.from_address)) {
         throw new MedusaError(MedusaError.Types.INVALID_DATA, "Saved Postal sender must be one plain ASCII email address")
       }
-      this.config_.from = snapshot.from_address || from
+      this.config_.from = snapshot.from_address || this.config_.from
     }
+
+    this.sandboxRecipient_ =
+      (snapshot && snapshot.test_to.trim()) ||
+      String(process.env.POSTAL_TEST_TO || "").trim()
+
+    this.bootAcknowledgment =
+      snapshot && settingsService
+        ? this.acknowledgeBootSettings(settingsService)
+        : Promise.resolve(false)
   }
 
   static validateOptions(options: Record<string, unknown>) {
-    const from = String(options?.from || "").trim()
+    parsePostalOptions(options)
+  }
 
-    if (!from) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Option `from` is required in the provider's options."
+  /*
+    This provider has just applied the boot snapshot, which is what clears the
+    admin's restart notice. The acknowledgment runs in the background: it is
+    bookkeeping, so a failure is logged and never fails or delays a send.
+  */
+  private acknowledgeBootSettings(
+    settingsService: PostalPluginModuleService
+  ): Promise<boolean> {
+    return settingsService.acknowledgeBootSettings().catch((error: unknown) => {
+      this.logWarning(
+        `Postal settings restart acknowledgment failed and remains pending: ${
+          error instanceof Error ? error.message : String(error)
+        }`
       )
-    }
-
-    if (!String(options?.base_url || "").trim()) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Option `base_url` is required."
-      )
-    }
-
-    if (!String(options?.api_key || "").trim()) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Option `api_key` is required."
-      )
-    }
+      return false
+    })
   }
 
   async send(
@@ -319,10 +375,6 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       )
     }
 
-    if (this.settingsService_) {
-      this.settingsAcknowledgment_ ??= this.settingsService_.acknowledgeBootSettings()
-      try { await this.settingsAcknowledgment_ } catch (error) { this.settingsAcknowledgment_ = undefined; throw error }
-    }
     const providerData = this.resolveProviderData(notification)
     const content = notification.content || {}
     const to = this.normalizeEmails(notification.to)
@@ -397,20 +449,24 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     return await this.sendViaApi(payload)
   }
 
+  // Only the delivery-state expansions: never the bodies, headers,
+  // attachments or raw message, which can carry one-time links.
   async getMessageDetails(id: string | number) {
     return await this.fetchPostalApi("messages/message", {
-      id: this.normalizePostalLookupId(id),
-      _expansions: true,
+      id: parsePostalMessageId(id),
+      _expansions: POSTAL_MESSAGE_EXPANSIONS,
     })
   }
 
   async getMessageDeliveries(id: string | number) {
     return await this.requestPostalApi("messages/deliveries", {
-      id: this.normalizePostalLookupId(id),
+      id: parsePostalMessageId(id),
     }, isPostalApiList)
   }
 
-  private async sendViaApi(payload: PostalSendPayload): Promise<{ id: string }> {
+  private async sendViaApi(
+    payload: PostalSendPayload
+  ): Promise<ProviderSendNotificationResultsDTO> {
     try {
       const body = await this.fetchPostalApi("send/message", payload)
       const rawMessageId = body?.message_id
@@ -423,6 +479,15 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
           messageId || "unknown"
         } postal_id=${recipientMessage?.id || "unknown"}`
       )
+
+      // Postal accepted the message, so failing here would make a retry send
+      // it twice. Without an id the notification simply has no external_id.
+      if (!externalId) {
+        this.logWarning(
+          "Postal API accepted the message without returning a message id; the notification has no external id"
+        )
+        return {}
+      }
 
       return {
         id: externalId,
@@ -504,6 +569,15 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
           body = await response.json() as PostalApiResult
         }
         const data = body?.data
+        // A purged or unknown message is a missing resource, not a provider
+        // failure. The fixed message never echoes the provider body.
+        if (
+          body?.status === "error" &&
+          isPostalApiObject(data) &&
+          data.code === "MessageNotFound"
+        ) {
+          throw new MedusaError(MedusaError.Types.NOT_FOUND, "Postal message was not found")
+        }
         if (!response.ok || body?.status === "error" || !accepts(data)) {
           throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `Postal API request failed (HTTP ${response.status})`)
         }
@@ -518,14 +592,13 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     }
   }
 
+  // Transport input comes from provider_data only (invariant 2). `data` holds
+  // template variables, which are stored and shown to every Admin user with
+  // notification access, so it must never steer headers, sender or recipients.
   private resolveProviderData(
     notification: ProviderSendNotificationDTO
   ): PostalNotificationProviderData {
-    return (
-      (notification.provider_data as PostalNotificationProviderData) ||
-      (notification.data as PostalNotificationProviderData) ||
-      {}
-    ) as PostalNotificationProviderData
+    return (notification.provider_data ?? {}) as PostalNotificationProviderData
   }
 
   // Allowed header name prefixes/exact names forwarded to Postal.
@@ -642,7 +715,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     subjectPrefix: string
   } {
     const passthrough = { ...recipients, headers: {}, subjectPrefix: "" }
-    const sandbox = resolvePostalSandbox()
+    const sandbox = resolvePostalSandbox(this.sandboxRecipient_)
 
     if (!sandbox.enabled) {
       return passthrough
@@ -655,17 +728,21 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       if (!PostalNotificationService.warnedAboutUnconfiguredSandbox) {
         PostalNotificationService.warnedAboutUnconfiguredSandbox = true
         this.logger_.info(
-          "Postal sandbox is on but POSTAL_TEST_TO is empty, so mail is being sent to its real recipients. Set POSTAL_TEST_TO, or set POSTAL_SANDBOX=false if this environment is meant to send real mail."
+          "Postal sandbox is on but no test recipient is configured, so mail is being sent to its real recipients. Set the test recipient (POSTAL_TEST_TO or the saved setting), or set POSTAL_SANDBOX=false if this environment is meant to send real mail."
         )
       }
 
       return passthrough
     }
 
-    PostalNotificationService.assertNoHeaderInjection(
-      sandbox.recipient,
-      "sandbox recipient"
-    )
+    // A configured but malformed test recipient fails closed: the operator
+    // asked for a sandbox, so mail must not fall through to real people.
+    if (!isSingleEmailAddress(sandbox.recipient)) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Postal sandbox recipient must be one plain ASCII email address"
+      )
+    }
     for (const recipient of [
       ...recipients.to,
       ...recipients.cc,
@@ -695,7 +772,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     }]`
 
     this.logger_.info(
-      `Postal sandbox redirected ${addressed.length} recipient(s) to ${sandbox.recipient}`
+      `Postal sandbox redirected ${addressed.length} recipient(s) to the test recipient`
     )
 
     return {
@@ -735,7 +812,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     }
 
     const htmlBody = input.template.html || ""
-    const plainBody = input.template.text || (htmlBody ? this.stripHtml(htmlBody) : "")
+    const plainBody = input.template.text || (htmlBody ? stripHtml(htmlBody) : "")
     const customArgHeaders = normalizePostalCustomArgs(input.providerData.custom_args)
     const filteredInputHeaders = this.checkReplyToHeaders(
       this.filterHeaders(input.providerData.headers),
@@ -797,17 +874,6 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     return null
   }
 
-  private normalizePostalLookupId(id: string | number) {
-    const normalized = Number.parseInt(String(id), 10)
-    if (!Number.isFinite(normalized) || String(normalized) !== String(id).trim()) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        "Postal message lookup requires the numeric per-recipient message id stored by API sends"
-      )
-    }
-
-    return normalized
-  }
 
   protected normalizeEmails(value: unknown): string[] {
     if (!value) {
@@ -844,27 +910,10 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       .filter(Boolean) as NonNullable<PostalSendPayload["attachments"]>
   }
 
-  protected stripHtml(html: string): string {
-    // Linear single-pass strip: avoids O(n²) backtracking on '<'-heavy input.
-    const src = String(html)
-    const out: string[] = []
-    let inTag = false
-    for (const ch of src) {
-      if (ch === "<") {
-        inTag = true
-        out.push(" ")
-      } else if (ch === ">" && inTag) {
-        inTag = false
-      } else if (!inTag) {
-        out.push(ch)
-      }
-    }
-    return out.join("").replace(/\s+/g, " ").trim()
-  }
-
   getHealthSnapshot() {
     return {
       auth_type: this.config_.authType,
       mode: "api",
     }
-  }}
+  }
+}

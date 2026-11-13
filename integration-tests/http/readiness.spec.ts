@@ -15,7 +15,7 @@ medusaIntegrationTestRunner({ dbName: "postal_http_native", testSuite: ({ api, g
   })
   it("requires admin authentication and a valid callback token", async () => {
     await expect(api.get("/admin/postal/health")).rejects.toMatchObject({ response: { status: 401 } })
-    await expect(api.post("/postal/webhooks/wrong-token", {})).rejects.toMatchObject({ response: { status: 400 } })
+    await expect(api.post("/postal/webhooks/wrong-token", {})).rejects.toMatchObject({ response: { status: 401 } })
   })
   it("records one event and emits once across real HTTP callback retries", async () => {
     const bus = getContainer().resolve(Modules.EVENT_BUS)

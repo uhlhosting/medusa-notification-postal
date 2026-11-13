@@ -1,12 +1,19 @@
-import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { handlePostalWebhookPost } from "../../../store/postal/webhooks/handler"
-import { type PostalWebhookBody } from "./validators"
+import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { preparePostalWebhook } from "../../../../modules/postal/webhooks"
+import { recordPostalWebhookWorkflow } from "../../../../workflows/record-postal-webhook"
+import { toPostalWebhookResponse, type PostalWebhookResponse } from "./helpers"
+import type { PostalWebhookBody } from "./validators"
 
-export const POST = async (req: MedusaRequest<PostalWebhookBody>, res: MedusaResponse) => {
-  const { status, body } = await handlePostalWebhookPost({
-    scope: req.scope,
-    validatedBody: req.validatedBody,
+// Public, token-authenticated Postal callback (invariants 8, 12, 15). The
+// token, the optional signature and the body schema are enforced in
+// middlewares.ts; only allowlisted metadata enters the workflow.
+export const POST = async (
+  req: MedusaRequest<PostalWebhookBody>,
+  res: MedusaResponse<PostalWebhookResponse>
+) => {
+  const { result } = await recordPostalWebhookWorkflow(req.scope).run({
+    input: preparePostalWebhook(req.validatedBody),
   })
 
-  return res.status(status).json(body)
+  res.status(202).json(toPostalWebhookResponse(result))
 }

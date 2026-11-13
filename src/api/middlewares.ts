@@ -7,7 +7,6 @@ import {
   MedusaResponse,
   MedusaNextFunction
 } from "@medusajs/framework/http"
-import { z } from "@medusajs/framework/zod"
 import { MedusaError } from "@medusajs/framework/utils"
 import { timingSafeEqual } from "node:crypto"
 
@@ -15,6 +14,14 @@ import { postalSettingsSchema } from "./admin/plugin-settings/postal/validators"
 import { postalSendTestSchema } from "./admin/postal/send-test/validators"
 import { postalWebhookSchema } from "./postal/webhooks/[token]/validators"
 import { postalActivityQuerySchema } from "./dashboard/postal/activity/validators"
+import {
+  AdminGetPostalWebhookEventsParams,
+  adminPostalWebhookEventsQueryConfig,
+} from "./admin/postal/webhooks/validators"
+import {
+  AdminGetPostalNotificationsParams,
+  adminPostalNotificationsQueryConfig,
+} from "./admin/postal/notifications/validators"
 import { authenticateDashboardPostalActivity, POSTAL_ACTIVITY_MATCHER } from "../lib/dashboard-postal-capability"
 import {
   hasValidPostalSignature,
@@ -22,11 +29,6 @@ import {
   POSTAL_SIGNATURE_HEADER,
   resolvePostalWebhookPublicKey,
 } from "../modules/postal/webhook-signature"
-
-export const postalWebhookListSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(25),
-})
-export type PostalWebhookListQuery = z.infer<typeof postalWebhookListSchema>
 
 const normalizeToken = (value: unknown) =>
   typeof value === "string" ? value.trim() : ""
@@ -41,7 +43,7 @@ export const authenticatePostalWebhook = (
 
   if (!providedToken || !expectedToken) {
     throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
+      MedusaError.Types.UNAUTHORIZED,
       "Invalid Postal webhook token"
     )
   }
@@ -55,7 +57,7 @@ export const authenticatePostalWebhook = (
     !timingSafeEqual(providedBuffer, expectedBuffer)
   ) {
     throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
+      MedusaError.Types.UNAUTHORIZED,
       "Invalid Postal webhook token"
     )
   }
@@ -99,7 +101,7 @@ export const verifyPostalWebhookSignature = (
     )
   ) {
     throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
+      MedusaError.Types.UNAUTHORIZED,
       "Invalid Postal webhook signature"
     )
   }
@@ -112,6 +114,11 @@ export const verifyPostalWebhookSignature = (
 const authenticateAdmin = () =>
   authenticate("user", ["session", "bearer", "api-key"])
 
+// A test send may carry an html and a text body of up to 2 MiB each (see
+// send-test/validators.ts); the default 100 kB JSON limit would reject it
+// with 413 before validation.
+export const POSTAL_SEND_TEST_BODY_LIMIT = "5mb"
+
 export default defineMiddlewares({
   routes: [
     {
@@ -120,40 +127,54 @@ export default defineMiddlewares({
     },
     {
       matcher: POSTAL_ACTIVITY_MATCHER,
-      method: "GET",
+      methods: ["GET"],
       middlewares: [validateAndTransformQuery(postalActivityQuerySchema, {})],
     },
     {
       matcher: "/admin/postal/health",
-      method: "GET",
+      methods: ["GET"],
       middlewares: [authenticateAdmin()],
     },
     {
       matcher: "/admin/postal/messages/:id",
-      method: "GET",
+      methods: ["GET"],
       middlewares: [authenticateAdmin()],
     },
     {
-      matcher: "/admin/postal/webhooks",
-      method: "GET",
+      matcher: "/admin/postal/notifications",
+      methods: ["GET"],
       middlewares: [
         authenticateAdmin(),
-        validateAndTransformQuery(postalWebhookListSchema, {}),
+        validateAndTransformQuery(
+          AdminGetPostalNotificationsParams,
+          adminPostalNotificationsQueryConfig
+        ),
+      ],
+    },
+    {
+      matcher: "/admin/postal/webhooks",
+      methods: ["GET"],
+      middlewares: [
+        authenticateAdmin(),
+        validateAndTransformQuery(
+          AdminGetPostalWebhookEventsParams,
+          adminPostalWebhookEventsQueryConfig
+        ),
       ],
     },
     {
       matcher: "/admin/postal/webhook-url",
-      method: "GET",
+      methods: ["GET"],
       middlewares: [authenticateAdmin()],
     },
     {
       matcher: "/admin/plugin-settings/postal",
-      method: "GET",
+      methods: ["GET"],
       middlewares: [authenticateAdmin()],
     },
     {
       matcher: "/admin/plugin-settings/postal",
-      method: "POST",
+      methods: ["POST"],
       middlewares: [
         authenticateAdmin(),
         validateAndTransformBody(postalSettingsSchema),
@@ -161,7 +182,8 @@ export default defineMiddlewares({
     },
     {
       matcher: "/admin/postal/send-test",
-      method: "POST",
+      methods: ["POST"],
+      bodyParser: { sizeLimit: POSTAL_SEND_TEST_BODY_LIMIT },
       middlewares: [
         authenticateAdmin(),
         validateAndTransformBody(postalSendTestSchema),
@@ -169,13 +191,13 @@ export default defineMiddlewares({
     },
     {
       matcher: "/postal/webhooks/:token",
-      method: "POST",
+      methods: ["POST"],
       // preserveRawBody exposes the exact bytes Postal signed as req.rawBody.
       bodyParser: { sizeLimit: "512kb", preserveRawBody: true },
       middlewares: [
         authenticatePostalWebhook,
         verifyPostalWebhookSignature,
-        validateAndTransformBody(postalWebhookSchema)
+        validateAndTransformBody(postalWebhookSchema),
       ],
     },
   ],

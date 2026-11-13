@@ -1,26 +1,25 @@
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
-import { MedusaError } from "@medusajs/framework/utils"
 import {
   POSTAL_SETTINGS_ID,
   resolvePostalModule,
 } from "../../modules/postal/constants"
-import type {
-  PostalSettingsInput,
-  PostalSettingService,
-  PostalSettingRecord,
-} from "../../modules/postal/settings"
+import type PostalPluginModuleService from "../../modules/postal/service"
 import {
   persistPostalSettings,
-  retrievePostalSettingRecord,
   toPublicPostalSettings,
+  type PostalSettingRow,
+  type PostalSettingsInput,
 } from "../../modules/postal/settings"
 
 type SavePostalSettingsCompensation = {
-  existing: PostalSettingRecord | null
+  existing: PostalSettingRow | null
 }
 
 export const restorePostalSettings = async (
-  service: PostalSettingService,
+  service: Pick<
+    PostalPluginModuleService,
+    "updatePostalSettings" | "deletePostalSettings"
+  >,
   compensation: SavePostalSettingsCompensation
 ) => {
   if (compensation.existing) {
@@ -32,54 +31,25 @@ export const restorePostalSettings = async (
       base_url: existing.base_url,
       test_to: existing.test_to,
       pending_restart: existing.pending_restart,
+      revision: existing.revision,
     })
     return
-  }
-
-  if (!service.deletePostalSettings) {
-    throw new MedusaError(
-      MedusaError.Types.UNEXPECTED_STATE,
-      "Postal module does not support settings rollback"
-    )
   }
 
   await service.deletePostalSettings(POSTAL_SETTINGS_ID)
 }
 
-type MutablePostalSettingService = PostalSettingService & {
-  deletePostalSettings: NonNullable<PostalSettingService["deletePostalSettings"]>
-}
-
-const requirePostalService = (
-  service: PostalSettingService | null
-): MutablePostalSettingService => {
-  if (
-    !service?.listPostalSettings ||
-    !service.createPostalSettings ||
-    !service.updatePostalSettings ||
-    !service.deletePostalSettings
-  ) {
-    throw new MedusaError(
-      MedusaError.Types.UNEXPECTED_STATE,
-      "Postal module is unavailable"
-    )
-  }
-
-  return service as MutablePostalSettingService
-}
-
 export const savePostalSettingsStep = createStep(
   "save-postal-settings",
   async (payload: PostalSettingsInput, { container }) => {
-    const service = requirePostalService(
-      resolvePostalModule<PostalSettingService>(container)
-    )
-    const existing = await retrievePostalSettingRecord(service) || null
-    const settings = await persistPostalSettings(service, payload, existing)
+    const service = resolvePostalModule(container)
+    const { settings, previous } = await persistPostalSettings(service, payload)
 
     // Step output is persisted by the workflow engine — return the public
     // DTO so POSTAL_API_KEY / POSTAL_WEBHOOK_TOKEN never enter workflow state.
-    return new StepResponse(toPublicPostalSettings(settings), { existing })
+    return new StepResponse(toPublicPostalSettings(settings), {
+      existing: previous,
+    })
   },
   async (
     compensation: SavePostalSettingsCompensation | undefined,
@@ -89,10 +59,6 @@ export const savePostalSettingsStep = createStep(
       return
     }
 
-    const service = requirePostalService(
-      resolvePostalModule<PostalSettingService>(container)
-    )
-
-    await restorePostalSettings(service, compensation)
+    await restorePostalSettings(resolvePostalModule(container), compensation)
   }
 )

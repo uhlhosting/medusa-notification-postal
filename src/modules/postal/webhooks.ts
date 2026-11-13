@@ -1,36 +1,49 @@
-import { createHash, randomUUID } from "node:crypto"
+import { createHash } from "node:crypto"
 import { MedusaError } from "@medusajs/framework/utils"
+import type PostalPluginModuleService from "./service"
+import type { PostalWebhookEventRow } from "./types"
+import {
+  POSTAL_WEBHOOK_ACTIVITY_FIELDS,
+  POSTAL_WEBHOOK_STATUSES,
+  type PostalWebhookStatus,
+} from "../../lib/postal-webhook-activity"
 
-export type PostalWebhookStatus =
-  | "sent"
-  | "delayed"
-  | "failed"
-  | "held"
-  | "bounced"
-  | "clicked"
-  | "loaded"
-  | "dns_error"
-  | "unknown"
+export {
+  POSTAL_WEBHOOK_ACTIVITY_FIELDS,
+  POSTAL_WEBHOOK_STATUSES,
+  type PostalWebhookStatus,
+}
 
-export type PostalWebhookRecord = {
-  id: string
+/**
+ * A callback reduced to allowlisted delivery metadata. This is all that
+ * enters workflow state: no recipient, subject, URL or provider body.
+ */
+export type PostalWebhookEventInput = {
   event_type: string
   status: PostalWebhookStatus
   message_id: string | null
   occurred_at: string | null
-  created_at?: string
-  replay_key?: string
+  replay_key: string
+}
+
+export type PostalWebhookActivity = Pick<
+  PostalWebhookEventRow,
+  (typeof POSTAL_WEBHOOK_ACTIVITY_FIELDS)[number]
+>
+
+/** A recorded callback, as published on the event bus. */
+export type RecordedPostalWebhookEvent = Pick<
+  PostalWebhookEventRow,
+  "id" | "event_type" | "message_id" | "occurred_at"
+> & {
+  status: PostalWebhookStatus
+  /** True when the callback was a replay of an already recorded one. */
   duplicate?: boolean
 }
 
-/**
- * The activity API is deliberately metadata-only. Delivery callbacks often
- * carry an email address, subject, tracking URL, and arbitrary provider data.
- * None of those belong in an operator activity stream.
- */
-export type PostalWebhookActivity = Pick<
-  PostalWebhookRecord,
-  "id" | "event_type" | "status" | "message_id" | "occurred_at" | "created_at"
+type PostalWebhookEventService = Pick<
+  PostalPluginModuleService,
+  "createPostalWebhookEvents" | "listPostalWebhookEvents"
 >
 
 export const POSTAL_WEBHOOK_TAG_PREFIX = "uhlhosting.medusa-notification-postal:"
@@ -49,17 +62,6 @@ const isPostgresUniqueViolation = (error: unknown): boolean => {
   }
 
   return false
-}
-
-// Minimal shape of the generated module service methods this file relies on.
-export type PostalWebhookEventService = {
-  listPostalWebhookEvents: (
-    filter?: Record<string, unknown>,
-    config?: Record<string, unknown>
-  ) => Promise<PostalWebhookRecord[]>
-  createPostalWebhookEvents: (
-    data: Record<string, unknown> | Record<string, unknown>[]
-  ) => Promise<unknown>
 }
 
 const sanitizeString = (value: unknown) =>
@@ -133,14 +135,6 @@ const extractPostalWebhookTag = (body: Record<string, unknown>) => {
 
 export const isPostalWebhookFromPlugin = (payload: Record<string, unknown>) =>
   extractPostalWebhookTag(payload).startsWith(POSTAL_WEBHOOK_TAG_PREFIX)
-
-export const isPostalSentWebhookFromPlugin = (payload: Record<string, unknown>) => {
-  if (!isPostalWebhookFromPlugin(payload)) {
-    return false
-  }
-
-  return normalizePostalWebhookPayload(payload).status === "sent"
-}
 
 const normalizeStatus = (value: string): PostalWebhookStatus => {
   const normalized = value.trim().toLowerCase().replace(/[\s_-]+/g, "")
@@ -321,7 +315,7 @@ const normalizeOccurredAt = (value: unknown) => {
 
 export const normalizePostalWebhookPayload = (
   body: Record<string, unknown>
-): PostalWebhookRecord => {
+): PostalWebhookEventInput => {
   const payload = unwrapPostalWebhookEnvelope(body)
   const originalMessage = (
     payload.original_message ||
@@ -372,7 +366,6 @@ export const normalizePostalWebhookPayload = (
   )
 
   return {
-    id: `postal_webhook_${randomUUID()}`,
     event_type: eventType,
     status,
     message_id: messageId || null,
@@ -397,7 +390,7 @@ export type RecordPostalWebhookEventOptions = {
 }
 
 export type PreparedPostalWebhook = {
-  event: PostalWebhookRecord
+  event: PostalWebhookEventInput
   from_plugin: boolean
 }
 
@@ -420,11 +413,26 @@ export const preparePostalWebhook = (payload: Record<string, unknown>): Prepared
   }
 }
 
+const toRecordedEvent = (
+  row: Pick<
+    PostalWebhookEventRow,
+    "id" | "event_type" | "status" | "message_id" | "occurred_at"
+  >,
+  duplicate?: boolean
+): RecordedPostalWebhookEvent => ({
+  id: row.id,
+  event_type: row.event_type,
+  status: row.status as PostalWebhookStatus,
+  message_id: row.message_id,
+  occurred_at: row.occurred_at,
+  ...(duplicate ? { duplicate } : {}),
+})
+
 export const recordPreparedPostalWebhookEvent = async (
-  service: PostalWebhookEventService | null | undefined,
+  service: PostalWebhookEventService,
   { event, from_plugin }: PreparedPostalWebhook,
   options: RecordPostalWebhookEventOptions = {}
-): Promise<PostalWebhookRecord | null> => {
+): Promise<RecordedPostalWebhookEvent | null> => {
   // Domain DNS failures are server-wide and have no message tag to attribute.
   if (!from_plugin && !(event.event_type === "domain.dns_error" && event.status === "dns_error")) {
     return null
@@ -433,67 +441,25 @@ export const recordPreparedPostalWebhookEvent = async (
   if (event.status === "unknown") return null
   if (options.ignoreEngagement && POSTAL_ENGAGEMENT_STATUSES.has(event.status)) return null
 
-  if (!service?.createPostalWebhookEvents || !service.listPostalWebhookEvents) {
-    throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, "Postal webhook persistence is unavailable")
-  }
-
   try {
-    await service.createPostalWebhookEvents({
-      id: event.id,
+    const created = await service.createPostalWebhookEvents({
       event_type: event.event_type,
       status: event.status,
       message_id: event.message_id,
-      occurred_at: event.occurred_at,
+      occurred_at: event.occurred_at ? new Date(event.occurred_at) : null,
       replay_key: event.replay_key,
       payload: {},
     })
+    return toRecordedEvent(created)
   } catch (error: unknown) {
     if (isPostgresUniqueViolation(error)) {
-      const existing = await service.listPostalWebhookEvents(
+      // A replay keeps the original row's id: bus consumers deduplicate by it.
+      const [existing] = await service.listPostalWebhookEvents(
         { replay_key: event.replay_key },
         { take: 1 }
       )
-      if (existing?.length) return { ...existing[0], duplicate: true }
+      if (existing) return toRecordedEvent(existing, true)
     }
     throw error
-  }
-
-  return event
-}
-
-export const recordPostalWebhookEvent = async (
-  service: PostalWebhookEventService | null | undefined,
-  payload: Record<string, unknown>,
-  options: RecordPostalWebhookEventOptions = {}
-): Promise<PostalWebhookRecord | null> => {
-  return recordPreparedPostalWebhookEvent(service, preparePostalWebhook(payload), options)
-}
-
-export const listPostalWebhookEvents = async (
-  service: PostalWebhookEventService | null | undefined,
-  limit = 25
-) => {
-  if (!service?.listPostalWebhookEvents) {
-    return []
-  }
-
-  const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(limit, 1), 100) : 25
-  try {
-    const events = await service.listPostalWebhookEvents(
-      {},
-      { take: safeLimit, order: { created_at: "DESC" } }
-    )
-    return events.map(
-      ({ id, event_type, status, message_id, occurred_at, created_at }) => ({
-        id,
-        event_type,
-        status,
-        message_id,
-        occurred_at,
-        created_at,
-      })
-    ) as PostalWebhookActivity[]
-  } catch {
-    return []
   }
 }

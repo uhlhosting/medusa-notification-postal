@@ -44,14 +44,11 @@ const invokeGet = async (options: {
 
   const responseBody: any = {}
   const res = {
-    status(code: number) {
-      responseBody.status = code
-      return {
-        json(payload: any) {
-          responseBody.payload = payload
-          return payload
-        },
-      }
+    json(payload: any) {
+      responseBody.status = 200
+      responseBody.payload = payload.webhook
+      responseBody.raw = payload
+      return payload
     },
   } as any
 
@@ -76,7 +73,10 @@ test("admin webhook url route returns tokenized callback details", async () => {
   })
 
   assert.equal(body.status, 200)
-  assert.equal(body.payload.token, "token_123")
+  // Only the path and the absolute URL: never a bare token the client could
+  // combine with its own origin (invariant 10).
+  assert.deepEqual(Object.keys(body.raw), ["webhook"])
+  assert.deepEqual(Object.keys(body.payload).sort(), ["callback_url", "path"])
   assert.equal(body.payload.path, "/postal/webhooks/token_123")
   assert.equal(
     body.payload.callback_url,
@@ -146,7 +146,8 @@ test("admin webhook url route returns null callback_url when no origin exists", 
   const body = await invokeGet({ token: "token_789", headers: {} })
 
   assert.equal(body.status, 200)
-  assert.equal(body.payload.token, "token_789")
+  assert.equal("token" in body.payload, false)
+  assert.equal(body.payload.path, "/postal/webhooks/token_789")
   assert.equal(body.payload.callback_url, null)
 })
 
@@ -178,19 +179,24 @@ test("admin webhook url route falls back to VITE backend origin when MEDUSA back
   )
 })
 
-test("admin webhook url route fails when the token is missing", async () => {
+test("admin webhook url route answers NOT_FOUND when the token is missing", async () => {
   const req = {
     headers: {},
     scope: { resolve: () => null },
   } as any
   const res = {
-    status: () => ({ json: () => undefined }),
+    json: () => undefined,
   } as any
 
   const previous = process.env.POSTAL_WEBHOOK_TOKEN
   delete process.env.POSTAL_WEBHOOK_TOKEN
   try {
-    await assert.rejects(() => GET(req, res), MedusaError)
+    await assert.rejects(
+      () => GET(req, res),
+      (error: MedusaError) =>
+        error instanceof MedusaError &&
+        error.type === MedusaError.Types.NOT_FOUND
+    )
   } finally {
     if (previous === undefined) {
       delete process.env.POSTAL_WEBHOOK_TOKEN

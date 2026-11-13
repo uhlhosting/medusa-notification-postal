@@ -49,8 +49,9 @@ test("selects only published unleased webhook events created before the cutoff",
 
 test("does nothing where the plugin module is not registered", async () => {
   const container = {
-    resolve: () => {
-      throw new Error("not registered")
+    resolve: (_key: string, options?: { allowUnregistered?: boolean }) => {
+      assert.equal(options?.allowUnregistered, true)
+      return undefined
     }
   }
 

@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { resolvePostalPluginOptions } from "../modules/postal/options"
 import purgeExpiredNotifications, {
   config as notificationConfig,
 } from "./purge-expired-notifications"
@@ -24,7 +25,7 @@ test("the purge jobs are inert in a store that has not configured them", async (
     resolve: (key: string) => {
       resolved.push(key)
       if (key === "postalPlugin") {
-        return { getPluginOptions: undefined }
+        return { getPluginOptions: async () => resolvePostalPluginOptions({}) }
       }
       throw new Error(`unexpected dependency: ${key}`)
     },
