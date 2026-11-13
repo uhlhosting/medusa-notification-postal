@@ -39,6 +39,9 @@ importers:
 
   .:
     devDependencies:
+      '@hookform/resolvers':
+        specifier: 6.0.0
+        version: 6.0.0(@sinclair/typebox@0.34.49)(ajv@8.18.0)(react-hook-form@7.83.0(react@18.3.1))(zod@4.6.7)
       '@medusajs/admin-sdk':
         specifier: 2.22.6
         version: 2.22.6
@@ -132,6 +135,9 @@ importers:
       react-dom:
         specifier: 18.3.1
         version: 18.3.1(react@18.3.1)
+      react-hook-form:
+        specifier: 7.83.0
+        version: 7.83.0(react@18.3.1)
       react-i18next:
         specifier: 13.5.0
         version: 13.5.0(i18next@23.7.11)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)

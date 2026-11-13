@@ -3,28 +3,17 @@ import type {
   MedusaResponse,
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import type {
+  AdminPostalNotification,
+  AdminPostalNotificationsResponse,
+} from "../../../../lib/postal-admin-api"
 import { POSTAL_PROVIDER_ID } from "../../../../providers/postal/resolve-provider"
 import {
   POSTAL_NOTIFICATION_FIELDS,
   type AdminGetPostalNotificationsParamsType,
 } from "./validators"
 
-export type AdminPostalNotification = {
-  id: string
-  channel: string
-  template: string | null
-  status: string
-  external_id: string | null
-  provider_id: string | null
-  created_at: string | Date
-}
-
-export type AdminPostalNotificationsResponse = {
-  notifications: AdminPostalNotification[]
-  count: number
-  limit: number
-  offset: number
-}
+export type { AdminPostalNotification, AdminPostalNotificationsResponse }
 
 // Escapes LIKE wildcards so `q` matches literally.
 const toContainsPattern = (value: string) =>

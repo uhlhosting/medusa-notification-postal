@@ -8,20 +8,12 @@ import {
   POSTAL_SETTINGS_ID,
   getEffectivePostalSettings,
   toPublicPostalSettings,
-  type PostalPublicSettingsSnapshot,
   type PostalSettingRow,
 } from "../../../../modules/postal/settings"
+import type { AdminPostalSettingsResponse } from "../../../../lib/postal-admin-api"
 import type { PostalSettingsBody } from "./validators"
 
-export type AdminPostalSettingsResponse = {
-  settings: PostalPublicSettingsSnapshot & {
-    /**
-     * Set by every accepted save and cleared once the provider runs on the
-     * saved values (invariant 24). The admin UI shows a restart notice.
-     */
-    pending_restart: boolean
-  }
-}
+export type { AdminPostalSettingsResponse }
 
 export async function GET(
   req: AuthenticatedMedusaRequest,

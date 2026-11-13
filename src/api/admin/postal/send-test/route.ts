@@ -3,19 +3,11 @@ import type {
   MedusaResponse,
 } from "@medusajs/framework/http"
 import { generateEntityId } from "@medusajs/framework/utils"
-import {
-  sendPostalTestWorkflow,
-  type SendPostalTestWorkflowResult,
-} from "../../../../workflows/send-postal-test"
+import { sendPostalTestWorkflow } from "../../../../workflows/send-postal-test"
 import type { PostalSendTestBody } from "./validators"
+import type { AdminPostalSendTestResponse } from "../../../../lib/postal-admin-api"
 
-export type AdminPostalSendTestResponse = {
-  /** The workflow transaction id, also the send's `workflow_run_id`. */
-  workflow_run_id: string
-  /** The recipients as the caller sent them, or the resolved ones. */
-  to: string | string[]
-  delivery: SendPostalTestWorkflowResult["delivery"]
-}
+export type { AdminPostalSendTestResponse }
 
 export const POST = async (
   req: AuthenticatedMedusaRequest<PostalSendTestBody>,

@@ -5,12 +5,9 @@ import type {
 import { MedusaError } from "@medusajs/framework/utils"
 import type { PostalNotificationService } from "../../../../providers/postal/services/postal"
 import { resolvePostalProvider } from "../../../../providers/postal/resolve-provider"
+import type { AdminPostalHealthResponse } from "../../../../lib/postal-admin-api"
 
-export type AdminPostalHealthResponse = {
-  health:
-    | { status: "ok"; auth_type: string; mode: string }
-    | { status: "unavailable" }
-}
+export type { AdminPostalHealthResponse }
 
 // Reports whether the Postal provider is registered with the Notification
 // module, not whether the Postal server is reachable (invariant 18).

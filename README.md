@@ -125,47 +125,70 @@ module.exports = defineConfig({
 })
 ```
 
+### Admin pages
+
+The plugin adds one entry under **Settings → Extensions → Postal**, built from
+the dashboard's own layouts and components:
+
+| Path | What it shows |
+| --- | --- |
+| `/settings/postal` | Sender, Postal server URL, default test recipient, transport, provider status and secret status (configured or missing, never a value), the built-in templates and the webhook callback path. Widget zones `postal.settings` and `postal.settings.side`. |
+| `/settings/postal/edit` | Drawer to edit the non-secret settings. Only changed fields are saved; an emptied field falls back to its environment variable after the restart. |
+| `/settings/postal/send-test` | Sends a test e-mail through `sendPostalTestWorkflow`. Add `?template=<name>` to preselect a template. |
+| `/settings/postal/templates/:name` | Template preview: rendered HTML, source and example payload. |
+| `/settings/postal/activity` | Sent e-mails and recorded delivery events (paginated, searchable and filterable by status; the state lives in the URL), plus the tokenized webhook URL to paste into Postal. Widget zone `postal.activity`. |
+| `/settings/postal/activity/messages/:id` | Live details and delivery attempts of one Postal message. |
+
+The widget zones are declared for `defineWidgetConfig` in the package types.
+
 ### Admin extension and package managers
 
-The Postal admin pages run inside the Medusa dashboard and share its copies of
-`@tanstack/react-query`, `react-router-dom`, `i18next` and `react-i18next`. The
-plugin declares them as peer dependencies and each must resolve to the **same
-installed copy** the dashboard uses.
+The Postal admin pages run inside the Medusa dashboard and use its public
+extension API (`@medusajs/dashboard/components`, `/hooks` and `/lib`). They
+share the dashboard's copies of `@medusajs/dashboard`, `react-hook-form`,
+`@hookform/resolvers`, `@tanstack/react-query`, `react-router-dom`, `i18next`
+and `react-i18next`. The plugin declares them as peer dependencies and each
+must resolve to the **same installed copy** the dashboard uses.
 
 - **npm / yarn**: nothing to do; the dashboard's copies are hoisted and satisfy
   the peer ranges.
 - **pnpm**: two project-level settings are needed, otherwise the admin fails to
-  start or the Postal pages crash with
-  `No QueryClient set, use QueryClientProvider to set one`.
+  start or the Postal pages crash (`No QueryClient set, use QueryClientProvider
+  to set one`, `useRouteModal must be used within a RouteModalProvider`, or form
+  fields without a form context).
 
   1. Hoist the dashboard's packages (pnpm 10+ reads this from
      `pnpm-workspace.yaml`; the `public-hoist-pattern` lines in a starter's
-     `.npmrc` are no longer honoured):
+     `.npmrc` are no longer honoured). `*@medusajs/*` covers
+     `@medusajs/dashboard`:
 
      ```yaml
      publicHoistPattern:
        - "*@medusajs/*"
        - "@tanstack/react-query"
+       - "@hookform/resolvers"
+       - react-hook-form
        - react-i18next
        - react-router-dom
      ```
 
-  2. Pin the four shared packages to the versions the dashboard ships. pnpm
-     installs a plugin's peer dependencies at the newest version in range, which
-     is not the dashboard's, so without direct pins the plugin gets its own copy
-     of each: `react-router-dom` breaks the "Open activity page" link
-     (`Cannot destructure property 'basename'`), `@tanstack/react-query`
-     breaks every page (`No QueryClient set`), and `i18next`/`react-i18next`
-     leave labels showing raw translation keys. Print the dashboard's versions,
-     then add them as direct dependencies:
+  2. Pin the shared packages to the versions the dashboard ships. pnpm installs
+     a plugin's peer dependencies at the newest version in range, which is not
+     necessarily the dashboard's, so without direct pins the plugin can get its
+     own copy: `react-router-dom` breaks navigation (`Cannot destructure
+     property 'basename'`), `@tanstack/react-query` breaks every page,
+     `react-hook-form` breaks the edit and test forms, and
+     `i18next`/`react-i18next` leave labels showing raw translation keys. Print
+     the dashboard's versions, then add them as direct dependencies:
 
      ```bash
-     node -e "const m=require.resolve('@medusajs/medusa/package.json');const d=require(require.resolve('@medusajs/dashboard/package.json',{paths:[m]}));console.log(['@tanstack/react-query','react-router-dom','i18next','react-i18next'].map(n=>n+'@'+d.dependencies[n]).join(' '))"
-     pnpm add @tanstack/react-query@<v> react-router-dom@<v> i18next@<v> react-i18next@<v>
+     node -e "const m=require.resolve('@medusajs/medusa/package.json');const d=require(require.resolve('@medusajs/dashboard/package.json',{paths:[m]}));console.log(['@tanstack/react-query','react-router-dom','i18next','react-i18next','react-hook-form','@hookform/resolvers'].map(n=>n+'@'+d.dependencies[n]).join(' '))"
+     pnpm add @tanstack/react-query@<v> react-router-dom@<v> i18next@<v> react-i18next@<v> react-hook-form@<v> @hookform/resolvers@<v>
      ```
 
-     `pnpm list react-router-dom` should then show a single version. Repeat
-     after every Medusa upgrade.
+     `pnpm why @medusajs/dashboard` and `pnpm list react-hook-form
+     react-router-dom` should then each show a single version. Repeat after
+     every Medusa upgrade.
 
 ## Workflow tracking
 
@@ -213,9 +236,9 @@ It accepts the Postal message status events documented by Postal:
 
 Postal delivers each webhook as an envelope, `{ "event", "timestamp", "payload", "uuid" }`, with the documented message data under `payload`. The route reads that envelope (a flat body is also accepted). Message delivery events are recorded only when the message carries this plugin's tag (`uhlhosting.medusa-notification-postal:<template>`, added to every send), so mail sent by other applications on the same Postal server is ignored. `DomainDNSError` has no message tag and is recorded as a server-wide event. Recording is idempotent per callback: a replayed callback is acknowledged without a second row. Only allowlisted metadata enters workflow state; recipients and raw callbacks do not.
 
-Only normalized delivery metadata is stored (event type, status, provider message ID and timestamps), never the raw callback, so you can follow delivery state changes in the admin Postal page after Postal calls back into Medusa.
+Only normalized delivery metadata is stored (event type, status, provider message ID and timestamps), never the raw callback, so you can follow delivery state changes on the admin activity page (Settings → Postal → Activity) after Postal calls back into Medusa.
 
-The admin page shows a redacted webhook activity log and the endpoint to configure inside Postal. It exposes event type, status, provider message ID, and timestamps only - never recipients or raw callbacks.
+The activity page shows a redacted webhook activity log and the endpoint to configure inside Postal. It exposes event type, status, provider message ID, and timestamps only - never recipients or raw callbacks.
 
 Postal's HTTP payload docs are separate from webhook delivery callbacks and are mainly useful if you are also handling inbound mail by HTTP. Postal's auto-responder, bounce, wildcard, and address-tag docs are relevant when you want to route inbound mail or reason about delivery replies, but they do not change the webhook callback contract itself.
 
@@ -386,3 +409,5 @@ These changes affect callers:
 - **`GET /admin/postal/webhook-url` no longer returns the bare token.** It returns `{ webhook: { path, callback_url } }`, where `callback_url` is `null` without a configured backend origin, and answers `404` when `POSTAL_WEBHOOK_TOKEN` is unset.
 - **The webhook acknowledgement changed.** `POST /postal/webhooks/:token` answers `202` with `{ event: { id, event_type, status } }`, or `{ ignored: true }` for callbacks that are not recorded. A present but mistyped envelope key (`event`, `uuid`, `timestamp`, `payload`) is rejected with `400`.
 - **New `GET /admin/postal/notifications`.** See [Admin API](#admin-api).
+- **The admin pages moved to Settings.** The top-level **Postal** sidebar entry (`/postal`) and the legacy `/plugin-settings/postal` redirect are gone; there are no redirects, so update bookmarks. Settings are at `/settings/postal`, activity at `/settings/postal/activity` (see [Admin pages](#admin-pages)). The admin translations moved into their own `postal` namespace; projects that overrode the former `postal.*` keys in the `translation` namespace must move their overrides.
+- **New admin peer dependencies.** `@medusajs/dashboard` (`2.22.6`), `react-hook-form` (`7.83.0`) and `@hookform/resolvers` (`6.0.0`), the versions the dashboard ships. pnpm projects should extend their hoist pattern and pins as described in [Admin extension and package managers](#admin-extension-and-package-managers).

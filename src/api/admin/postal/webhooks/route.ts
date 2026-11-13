@@ -3,18 +3,11 @@ import type {
   MedusaResponse,
 } from "@medusajs/framework/http"
 import { resolvePostalModule } from "../../../../modules/postal/constants"
-import {
-  POSTAL_WEBHOOK_ACTIVITY_FIELDS,
-  type PostalWebhookActivity,
-} from "../../../../modules/postal/webhooks"
+import { POSTAL_WEBHOOK_ACTIVITY_FIELDS } from "../../../../modules/postal/webhooks"
 import type { AdminGetPostalWebhookEventsParamsType } from "./validators"
+import type { AdminPostalWebhookEventsResponse } from "../../../../lib/postal-admin-api"
 
-export type AdminPostalWebhookEventsResponse = {
-  events: PostalWebhookActivity[]
-  count: number
-  limit: number
-  offset: number
-}
+export type { AdminPostalWebhookEventsResponse }
 
 // Escapes LIKE wildcards so `q` matches literally.
 const toContainsPattern = (value: string) =>

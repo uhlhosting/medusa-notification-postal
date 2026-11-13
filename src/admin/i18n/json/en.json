@@ -1,170 +1,300 @@
 {
-  "postal.title": "Postal Notifications",
-  "postal.subtitle": "Configure your Postal HTTP API delivery provider for transactional emails.",
-  "postal.configured": "Configured",
-  "postal.not_configured": "Not Configured",
-  "postal.settings.help_postal": "Postal documentation",
-  "postal.configuration": "Configuration",
-  "postal.from_email": "From Email",
-  "postal.base_url": "Postal Base URL",
-  "postal.api_key": "API Key",
-  "postal.api_key_env_managed": "Managed via the POSTAL_API_KEY environment variable and cannot be edited here.",
-  "postal.api_key_configured": "An API key is configured via POSTAL_API_KEY. Its value is never displayed.",
-  "postal.default_test_recipient": "Default Test Recipient",
-  "postal.default_test_recipient_hint": "Used as fallback for testing delivery if no recipient is provided.",
-  "postal.test_connectivity": "Test Connectivity",
-  "postal.test_connectivity_hint": "Verify that your credentials are correct by sending a real test email through the Postal infrastructure.",
-  "postal.recipient_address": "Recipient Address",
-  "postal.cc": "CC",
-  "postal.bcc": "BCC",
-  "postal.sender_name": "Sender Name",
-  "postal.reply_to": "Reply-To",
-  "postal.template": "Template",
-  "postal.template_preview": "Template Preview",
-  "postal.template_subject": "Subject",
-  "postal.template_text": "Text",
-  "postal.template_html": "HTML",
-  "postal.template_rendered_preview": "Rendered Preview",
-  "postal.template_rendered_preview_hint": "Sandboxed browser rendering",
-  "postal.template_example": "Example Payload",
-  "postal.load_example_values": "Load Example Values",
-  "postal.custom_args": "Custom Args JSON",
-  "postal.custom_args_placeholder": "{\n  \"order_id\": \"ord_123\"\n}",
-  "postal.metadata": "Metadata JSON",
-  "postal.metadata_placeholder": "{\n  \"store\": \"main\"\n}",
-  "postal.headers": "Headers JSON",
-  "postal.headers_placeholder": "{\n  \"X-Trace-Id\": \"trace_123\"\n}",
-  "postal.invalid_custom_args_json": "Invalid JSON in Custom Args JSON",
-  "postal.invalid_metadata_json": "Invalid JSON in Metadata JSON",
-  "postal.invalid_headers_json": "Invalid JSON in Headers JSON",
-  "postal.template_empty": "Empty",
-  "postal.send_test_email": "Send Test Email",
-  "postal.save_changes": "Save Changes",
-  "postal.set": "Set",
-  "postal.missing": "Missing",
-  "postal.recipient_fallback": "recipient",
-  "postal.masked_long": "••••••••••••••••",
-  "postal.toast.saved": "Postal settings saved",
-  "postal.toast.save_failed": "Failed to save postal settings",
-  "postal.toast.test_failed": "Failed to send test email",
-  "postal.placeholder.from_email": "noreply@example.com",
-  "postal.placeholder.base_url": "https://postal.example.com",
-  "postal.placeholder.test_recipient": "recipient@example.com",
-  "postal.placeholder.sender_name": "Optional sender name",
-  "postal.placeholder.reply_to": "Optional reply-to address",
-  "postal.placeholder.customer_email": "customer@example.com",
-  "postal.placeholder.recipients_list": "Optional comma-separated recipients",
-  "postal.webhook_callback": "Webhook Callback",
-  "postal.webhook_callback_path": "Callback Path",
-  "postal.copy_callback_url": "Copy URL",
-  "postal.activity.subtitle": "Manage and monitor your transactional emails accepted by Postal.",
-  "postal.activity.checking": "Checking...",
-  "postal.activity.connected": "Provider active",
-  "postal.activity.disconnected": "Provider unavailable",
-  "postal.activity.last_checked": "Last checked: {{time}}",
-  "postal.activity.help_postal": "Postal documentation",
-  "postal.activity.auth_mode": "Transport",
-  "postal.activity.configured_transport": "Configured Postal transport",
-  "postal.activity.accepted": "Accepted",
-  "postal.activity.accepted_help": "Rows accepted by Postal or assigned an external id",
-  "postal.activity.recent_activity": "Recent Activity",
-  "postal.activity.search_placeholder": "Search by recipient...",
-  "postal.activity.help_webhooks": "Postal webhooks",
-  "postal.activity.help_http_payloads": "Postal HTTP payloads",
-  "postal.activity.help_bounces": "Postal bounces",
-  "postal.activity.help_tags": "Postal tags and wildcards",
-  "postal.activity.template": "Template / Tag",
-  "postal.activity.accepted_at": "Accepted At",
-  "postal.activity.status": "Status",
-  "postal.activity.pending": "Pending",
-  "postal.activity.failed": "Failed",
-  "postal.activity.workflow_metadata": "Workflow metadata",
-  "postal.activity.workflow_hint_prefix": "Track workflow-level email events by setting",
-  "postal.activity.workflow_hint_middle": "and",
-  "postal.activity.workflow_hint_suffix": "when calling Medusa notification steps.",
-  "postal.webhooks.total_events": "Webhook Events",
-  "postal.webhooks.records_shown": "Webhook records shown",
-  "postal.webhooks.recent_events": "Recent Webhook Events",
-  "postal.webhooks.event": "Event",
-  "postal.webhooks.status": "Status",
-  "postal.webhooks.message_id": "Message ID",
-  "postal.webhooks.received_at": "Received At",
-  "postal.webhooks.endpoint": "Webhook Endpoint",
-  "postal.webhooks.sent": "Sent",
-  "postal.webhooks.delayed": "Delayed",
-  "postal.webhooks.failed": "Failed",
-  "postal.webhooks.held": "Held",
-  "postal.webhooks.bounced": "Bounced",
-  "postal.webhooks.clicked": "Link Clicked",
-  "postal.webhooks.loaded": "Loaded",
-  "postal.webhooks.dns_error": "DNS Error",
-  "postal.webhooks.unknown": "Unknown",
-  "postal.help_menu": "Documentation",
-  "postal.configuration_description": "Sender identity, Postal endpoint and the default test recipient. The API key is read from the environment.",
-  "postal.settings.load_failed": "Could not load the Postal settings.",
-  "postal.settings.restart_notice": "Changes apply after the backend restarts. A field you cleared then falls back to its environment variable.",
-  "postal.open_activity": "Open activity page",
-  "postal.webhook_token": "Webhook token",
-  "postal.webhook_callback_settings_hint": "Postal posts delivery events to this path. The full URL contains a secret token and is shown on the Activity page.",
-  "postal.toast.test_sent": "Postal accepted the test email for {{to}}",
-  "postal.test_advanced": "Advanced payload",
-  "postal.test_subject_hint": "Leave empty to use the template's subject.",
-  "postal.preview.rendered": "Rendered",
-  "postal.preview.source": "Source",
-  "postal.preview.example": "Example",
-  "postal.template_contract": "Template Reference",
-  "postal.template_contract_description": "Payload contract for the built-in templates, project workflows and the fallback.",
-  "postal.reference.template": "Template",
-  "postal.reference.audience": "Audience",
-  "postal.reference.event": "Event",
-  "postal.reference.required": "Required",
-  "postal.reference.optional": "Optional",
-  "postal.reference.source": "Source",
-  "postal.reference.filter": "Filter",
-  "postal.reference.search_placeholder": "Search templates...",
-  "postal.reference.selected": "Selected",
-  "postal.reference.use_template": "Use template",
-  "postal.reference.empty_heading": "No templates match",
-  "postal.reference.empty_description": "Clear the search or filter to see every template.",
-  "postal.audience.auth": "Auth",
-  "postal.audience.commerce": "Commerce",
-  "postal.audience.ops": "Operations",
-  "postal.audience.shared": "Shared",
-  "postal.source.medusa": "Medusa event",
-  "postal.source.plugin": "Plugin",
-  "postal.source.project": "Project workflow",
-  "postal.activity.transport_value": "HTTP API",
-  "postal.activity.problems": "Delivery problems",
-  "postal.activity.problems_help": "Failed, bounced or DNS-error events shown",
-  "postal.activity.load_failed": "Could not load Postal activity.",
-  "postal.activity.empty_heading": "No emails sent yet",
-  "postal.activity.empty_description": "Emails accepted by Postal appear here. Send a test email from Settings to see the first one.",
-  "postal.activity.filtered_heading": "No matching emails",
-  "postal.activity.filtered_description": "Try a different recipient.",
-  "postal.webhooks.load_failed": "Could not load webhook events.",
-  "postal.webhooks.empty_heading": "No webhook events yet",
-  "postal.webhooks.empty_description": "Add the callback URL below as a webhook in Postal to see delivery events here.",
-  "postal.webhooks.endpoint_hint": "In Postal, add a webhook for this server that POSTs to the URL below. It contains a secret token, so treat it like a password.",
-  "postal.webhooks.callback_url_missing": "No webhook token is configured. Set POSTAL_WEBHOOK_TOKEN in the backend environment and restart.",
-  "postal.webhooks.callback_origin_missing": "This is the callback path. Set MEDUSA_BACKEND_URL in the backend environment to show the full URL, or prefix the path with your backend's public origin.",
-  "postal.webhooks.callback_url_error": "The webhook callback URL could not be loaded.",
-  "postal.pagination.of": "of",
-  "postal.pagination.results": "results",
-  "postal.pagination.pages": "pages",
-  "postal.pagination.prev": "Prev",
-  "postal.pagination.next": "Next",
-  "postal.activity.view_message": "View",
-  "postal.message.title": "Message details",
-  "postal.message.description": "Postal message {{id}}, as Postal reports it right now.",
-  "postal.message.load_failed": "Could not load this message from Postal. Check that Postal is reachable and the message still exists.",
-  "postal.message.subject": "Subject",
-  "postal.message.from": "From",
-  "postal.message.to": "To",
-  "postal.message.tag": "Tag",
-  "postal.message.sent_at": "Sent at",
-  "postal.message.message_id": "Message-ID",
-  "postal.message.deliveries": "Delivery attempts",
-  "postal.message.no_deliveries": "Postal has not recorded a delivery attempt yet.",
-  "postal.message.close": "Close",
-  "postal.base_url_hint": "Must match the base_url provider option. A different saved value blocks the provider at the next restart."
+  "nav": {
+    "settings": "Postal",
+    "activity": "Activity"
+  },
+  "settings": {
+    "title": "Postal",
+    "description": "Transactional e-mail delivered through the Postal HTTP API.",
+    "transportValue": "HTTP API",
+    "restartNotice": "Saved changes apply after the backend restarts. A field you cleared then falls back to its environment variable.",
+    "fields": {
+      "from": "Sender address",
+      "baseUrl": "Postal server URL",
+      "testTo": "Default test recipient",
+      "transport": "Transport",
+      "apiKey": "API key"
+    },
+    "actions": {
+      "sendTest": "Send test e-mail",
+      "postalDocs": "Postal documentation",
+      "webhookDocs": "Postal webhook documentation"
+    }
+  },
+  "health": {
+    "checking": "Checking",
+    "active": "Provider active",
+    "unavailable": "Provider unavailable"
+  },
+  "secret": {
+    "configured": "Configured",
+    "missing": "Missing"
+  },
+  "formErrors": {
+    "email": "Enter a valid e-mail address.",
+    "url": "Enter an absolute http or https URL.",
+    "emailList": "Enter up to 50 valid e-mail addresses, separated by commas.",
+    "jsonObject": "Enter a JSON object.",
+    "headers": "Enter a JSON object whose values are strings.",
+    "recipientRequired": "Enter a recipient, or configure a default test recipient first.",
+    "tooLong": "This value is too long."
+  },
+  "edit": {
+    "title": "Edit Postal settings",
+    "description": "Non-secret settings stored in the database. They take effect after the backend restarts.",
+    "toast": "Postal settings saved. Restart the backend to apply them.",
+    "hints": {
+      "from": "One plain address without a display name. Leave empty to use POSTAL_FROM.",
+      "baseUrl": "Must match the provider's base_url option. Leave empty to use POSTAL_BASE_URL.",
+      "testTo": "Used when a test e-mail has no recipient. Leave empty to use POSTAL_TEST_TO."
+    },
+    "secretsTip": {
+      "label": "Secrets",
+      "body": "The API key and the webhook token are read from POSTAL_API_KEY and POSTAL_WEBHOOK_TOKEN. They are never stored or shown here."
+    }
+  },
+  "sendTest": {
+    "title": "Send test e-mail",
+    "description": "Sends a real e-mail through Postal from the configured sender address.",
+    "submit": "Send",
+    "loadExample": "Load example content",
+    "toast": "Postal accepted the test e-mail for {{to}}.",
+    "tabs": {
+      "message": "Message",
+      "advanced": "Advanced"
+    },
+    "fields": {
+      "template": "Template",
+      "to": "Recipients",
+      "subject": "Subject",
+      "text": "Plain text",
+      "html": "HTML",
+      "fromName": "Sender name",
+      "replyTo": "Reply-to address",
+      "cc": "CC",
+      "bcc": "BCC",
+      "headers": "Headers (JSON)",
+      "customArgs": "Custom arguments (JSON)",
+      "metadata": "Metadata (JSON)"
+    },
+    "hints": {
+      "template": "Recorded with the e-mail. Without your own content the template's example is sent.",
+      "toWithDefault": "Separate several addresses with commas. Leave empty to send to {{recipient}}.",
+      "toWithoutDefault": "Separate several addresses with commas.",
+      "subject": "Leave empty to use the template's subject.",
+      "body": "Leave plain text and HTML empty to send the template's example content.",
+      "list": "Separate several addresses with commas.",
+      "headers": "For example {\"X-Trace-Id\": \"trace_123\"}."
+    },
+    "prompt": {
+      "loadExample": "This replaces the subject, plain text and HTML you entered with the template's example content.",
+      "loadExampleConfirm": "Replace content",
+      "changeTemplate": "Changing the template clears the subject, plain text and HTML you entered.",
+      "changeTemplateConfirm": "Change template"
+    }
+  },
+  "templates": {
+    "title": "Templates",
+    "description": "Built-in templates you can preview and send as a test e-mail.",
+    "anyEvent": "Any event",
+    "or": "or",
+    "columns": {
+      "template": "Template",
+      "audience": "Audience",
+      "event": "Event",
+      "source": "Source"
+    },
+    "audience": {
+      "auth": "Authentication",
+      "commerce": "Commerce",
+      "ops": "Operations",
+      "shared": "Shared"
+    },
+    "source": {
+      "medusa": "Medusa event",
+      "plugin": "Plugin",
+      "project": "Project workflow"
+    },
+    "actions": {
+      "preview": "Preview"
+    },
+    "empty": {
+      "heading": "No templates match",
+      "description": "Clear the search or the filter to see every template."
+    },
+    "workflowTip": {
+      "label": "Workflow tracking",
+      "body": "Set <0>provider_data.workflow_event</0> and <1>provider_data.workflow_run_id</1> when you send through Medusa's notification steps, so every e-mail can be traced back to its workflow."
+    },
+    "items": {
+      "default": {
+        "label": "Default",
+        "purpose": "Generic fallback preview",
+        "inputs": "Any subject and HTML or plain-text body supplied by the caller."
+      },
+      "postal-test": {
+        "label": "Postal test",
+        "purpose": "Transport check",
+        "inputs": "Subject and body for a live transport check by an operator."
+      },
+      "postal-admin-test": {
+        "label": "Admin test",
+        "purpose": "Settings check from the admin",
+        "inputs": "Subject and body for the test e-mail sent from these settings."
+      },
+      "order-placed": {
+        "label": "Order placed",
+        "purpose": "Order confirmation",
+        "inputs": "Order ID, customer, line items, currency and storefront URL; optionally billing and shipping address and a support URL."
+      },
+      "admin-invite": {
+        "label": "Admin invite",
+        "purpose": "Admin invitation",
+        "inputs": "Invite URL. Render the content in your application so the invite token is delivered without being logged."
+      },
+      "password-reset": {
+        "label": "Password reset",
+        "purpose": "Password reset",
+        "inputs": "Reset token or reset link; optionally the locale."
+      },
+      "email-verification": {
+        "label": "E-mail verification",
+        "purpose": "E-mail address verification",
+        "inputs": "Verification token or verification link; optionally the locale."
+      },
+      "welcome": {
+        "label": "Welcome",
+        "purpose": "Customer onboarding",
+        "inputs": "Customer name or customer context; optionally the locale."
+      },
+      "abandoned-cart": {
+        "label": "Abandoned cart",
+        "purpose": "Cart recovery",
+        "inputs": "Cart ID, cart items and recovery link; optionally customer name, total, currency and support URL."
+      },
+      "restock-available": {
+        "label": "Back in stock",
+        "purpose": "Back-in-stock alert",
+        "inputs": "Product title and product link; optionally customer name, product handle and locale."
+      }
+    }
+  },
+  "template": {
+    "renderedTitle": "Rendered preview of {{template}}",
+    "sandboxHint": "Rendered in a sandbox that blocks scripts. E-mail HTML is designed for a light background.",
+    "noHtml": "This template has no HTML body.",
+    "tabs": {
+      "rendered": "Rendered",
+      "source": "Source",
+      "example": "Example payload"
+    },
+    "fields": {
+      "subject": "Subject",
+      "inputs": "Content inputs",
+      "required": "Required fields",
+      "optional": "Optional fields"
+    }
+  },
+  "webhook": {
+    "title": "Webhooks",
+    "description": "Postal reports delivery events to this callback path. The full URL contains the secret token and is shown on the Activity page.",
+    "fields": {
+      "path": "Callback path",
+      "token": "Webhook token"
+    },
+    "activityLink": {
+      "label": "Activity",
+      "description": "Sent e-mails and delivery events"
+    }
+  },
+  "activity": {
+    "title": "Postal activity"
+  },
+  "deliveries": {
+    "title": "E-mails",
+    "description": "Notifications sent through Postal, newest first.",
+    "viewMessage": "View message",
+    "columns": {
+      "template": "Template",
+      "messageId": "Postal message",
+      "createdAt": "Sent"
+    },
+    "status": {
+      "pending": "Pending",
+      "success": "Accepted",
+      "failure": "Failed"
+    },
+    "empty": {
+      "heading": "No e-mails yet",
+      "description": "E-mails sent through Postal appear here. Send a test e-mail from the Postal settings to see the first one."
+    },
+    "filtered": {
+      "heading": "No matching e-mails",
+      "description": "Change the search or the status filter."
+    }
+  },
+  "events": {
+    "title": "Delivery events",
+    "description": "Callbacks that Postal sent to the webhook, newest first.",
+    "columns": {
+      "event": "Event",
+      "messageId": "Postal message",
+      "receivedAt": "Received"
+    },
+    "status": {
+      "sent": "Sent",
+      "delayed": "Delayed",
+      "failed": "Failed",
+      "held": "Held",
+      "bounced": "Bounced",
+      "clicked": "Link clicked",
+      "loaded": "Opened",
+      "dns_error": "DNS error",
+      "unknown": "Unknown"
+    },
+    "empty": {
+      "heading": "No delivery events yet",
+      "description": "Add the callback URL below as a webhook in Postal to record delivery events."
+    },
+    "filtered": {
+      "heading": "No matching delivery events",
+      "description": "Change the search or the status filter."
+    }
+  },
+  "endpoint": {
+    "title": "Webhook endpoint",
+    "description": "Add this URL as a webhook for your Postal server. It contains the secret token, so treat it like a password.",
+    "url": "Callback URL",
+    "originMissing": {
+      "label": "Path only",
+      "body": "No public backend origin is configured. Set MEDUSA_BACKEND_URL on the backend to show the full URL, or prefix this path with the backend's public origin."
+    },
+    "tokenMissing": {
+      "label": "Webhook token",
+      "body": "No webhook token is configured. Set POSTAL_WEBHOOK_TOKEN on the backend and restart it."
+    }
+  },
+  "message": {
+    "title": "Postal message",
+    "description": "Message {{id}} as Postal reports it right now.",
+    "deliveries": "Delivery attempts",
+    "noDeliveries": "Postal has not recorded a delivery attempt yet.",
+    "output": "Server response",
+    "fields": {
+      "subject": "Subject",
+      "from": "From",
+      "to": "To",
+      "tag": "Tag",
+      "sentAt": "Sent",
+      "messageId": "Message-ID"
+    },
+    "status": {
+      "sent": "Sent",
+      "pending": "Pending",
+      "held": "Held",
+      "softfail": "Soft fail",
+      "hardfail": "Hard fail",
+      "bounced": "Bounced"
+    }
+  }
 }

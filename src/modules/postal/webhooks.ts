@@ -2,20 +2,17 @@ import { createHash } from "node:crypto"
 import { MedusaError } from "@medusajs/framework/utils"
 import type PostalPluginModuleService from "./service"
 import type { PostalWebhookEventRow } from "./types"
+import {
+  POSTAL_WEBHOOK_ACTIVITY_FIELDS,
+  POSTAL_WEBHOOK_STATUSES,
+  type PostalWebhookStatus,
+} from "../../lib/postal-webhook-activity"
 
-export const POSTAL_WEBHOOK_STATUSES = [
-  "sent",
-  "delayed",
-  "failed",
-  "held",
-  "bounced",
-  "clicked",
-  "loaded",
-  "dns_error",
-  "unknown",
-] as const
-
-export type PostalWebhookStatus = (typeof POSTAL_WEBHOOK_STATUSES)[number]
+export {
+  POSTAL_WEBHOOK_ACTIVITY_FIELDS,
+  POSTAL_WEBHOOK_STATUSES,
+  type PostalWebhookStatus,
+}
 
 /**
  * A callback reduced to allowlisted delivery metadata. This is all that
@@ -28,20 +25,6 @@ export type PostalWebhookEventInput = {
   occurred_at: string | null
   replay_key: string
 }
-
-/**
- * The activity API is deliberately metadata-only. Delivery callbacks often
- * carry an email address, subject, tracking URL, and arbitrary provider data.
- * None of those belong in an operator activity stream.
- */
-export const POSTAL_WEBHOOK_ACTIVITY_FIELDS = [
-  "id",
-  "event_type",
-  "status",
-  "message_id",
-  "occurred_at",
-  "created_at",
-] as const
 
 export type PostalWebhookActivity = Pick<
   PostalWebhookEventRow,

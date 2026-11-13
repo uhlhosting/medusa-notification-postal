@@ -2,7 +2,7 @@ import { z } from "@medusajs/framework/zod"
 import {
   POSTAL_WEBHOOK_ACTIVITY_FIELDS,
   POSTAL_WEBHOOK_STATUSES,
-} from "../../../../modules/postal/webhooks"
+} from "../../../../lib/postal-webhook-activity"
 
 // Paginated delivery activity. Fields and order are fixed server-side: the
 // activity list is metadata-only (invariant 25), so callers cannot select

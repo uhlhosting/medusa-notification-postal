@@ -5,15 +5,9 @@ import type {
 import { MedusaError } from "@medusajs/framework/utils"
 import { toAbsoluteOrigin } from "../../../../modules/postal/origin"
 import { getPostalWebhookToken } from "../../../../modules/postal/settings"
+import type { AdminPostalWebhookUrlResponse } from "../../../../lib/postal-admin-api"
 
-export type AdminPostalWebhookUrlResponse = {
-  webhook: {
-    /** The tokenized callback path, relative to the backend origin. */
-    path: string
-    /** Absolute callback URL, or null when no backend origin is configured. */
-    callback_url: string | null
-  }
-}
+export type { AdminPostalWebhookUrlResponse }
 
 // The callback URL embeds the webhook token and is meant to be pasted into
 // Postal's dashboard, so its origin must come from trusted server
