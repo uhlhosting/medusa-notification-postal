@@ -83,7 +83,7 @@
     "test:coverage": "c8 --reporter=text --reporter=cobertura --report-dir coverage node --test --import tsx 'src/**/*.test.ts'",
     "typecheck": "tsc --noEmit && pnpm run typecheck:admin",
     "typecheck:admin": "tsc -p src/admin/tsconfig.json --noEmit",
-    "test:integration:http": "NODE_OPTIONS=--experimental-vm-modules TEST_TYPE=integration:http jest --runInBand",
+    "test:integration:http": "node scripts/test-integration-http.mjs",
     "test:integration:modules": "NODE_OPTIONS=--experimental-vm-modules TEST_TYPE=integration:modules jest --runInBand",
     "security:dependencies": "node scripts/audit-dependencies.mjs"
   },

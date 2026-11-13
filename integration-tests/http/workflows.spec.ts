@@ -40,7 +40,7 @@ medusaIntegrationTestRunner({
     const listByRun = (runId: string) =>
       (getContainer().resolve(Modules.NOTIFICATION) as any).listNotifications(
         { trigger_type: "postal.admin.test_send" },
-        { select: ["id", "to", "template", "trigger_type", "idempotency_key", "data", "content", "status", "provider_data"] }
+        { select: ["id", "to", "template", "trigger_type", "idempotency_key", "data", "status", "provider_data"] }
       ).then((rows: any[]) => rows.filter((row) => row.provider_data?.workflow_run_id === runId))
 
     it("reads saved settings through Query and records a native, keyed notification", async () => {
@@ -65,9 +65,13 @@ medusaIntegrationTestRunner({
         status: "success",
         data: null,
       })
-      // An html-only test is not mixed with the example's text part.
-      expect(row.content).toMatchObject({ html: "<p>Only html</p>" })
-      expect(row.content.text ?? null).toBeNull()
+      // Medusa does not persist notification content, so the html-only test is
+      // checked on the request Postal received: the plain part is derived from
+      // that html, never taken from the template example's text.
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      const sent = JSON.parse(String(fetchSpy.mock.calls[0][1].body))
+      expect(sent.html_body).toBe("<p>Only html</p>")
+      expect(sent.plain_body).toBe("Only html")
       expect(result.notifications[0]).toMatchObject({ id: row.id, status: "success" })
     })
 
