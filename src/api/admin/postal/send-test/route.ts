@@ -2,6 +2,7 @@ import {
   AuthenticatedMedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
+import { generateEntityId } from "@medusajs/framework/utils"
 import { sendPostalTestWorkflow } from "../../../../workflows/send-postal-test"
 import type { PostalSendTestBody } from "./validators"
 
@@ -10,24 +11,22 @@ export const POST = async (
   res: MedusaResponse
 ) => {
   const body = req.validatedBody
-  const runId = `postal-test-${Date.now()}`
+  // One id for the workflow transaction and the trace metadata, so the send
+  // can be matched to its execution in Settings > Workflows.
+  const runId = generateEntityId(undefined, "postaltest")
 
-  const { result, errors } = await sendPostalTestWorkflow(req.scope).run({
+  const { result } = await sendPostalTestWorkflow(req.scope).run({
     input: {
       ...body,
-      run_id: runId
+      run_id: runId,
     },
-    throwOnError: false,
+    context: { transactionId: runId },
   })
-
-  if (errors?.length) {
-    throw errors[0].error
-  }
 
   return res.status(200).json({
     success: true,
     workflow_run_id: runId,
-    to: result.to,
+    to: body.to ?? result.delivery.to,
     delivery: result.delivery,
   })
 }

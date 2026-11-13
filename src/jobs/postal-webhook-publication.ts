@@ -33,7 +33,7 @@ export default async function postalWebhookPublication(
     if (Date.now() >= deadline) break
 
     try {
-      await publishPostalWebhookWorkflow(container).run({ input: record.id })
+      await publishPostalWebhookWorkflow(container).run({ input: { id: record.id } })
     } catch (error) {
       // Ids and sanitized MedusaError messages only; never callback content.
       logger.warn(

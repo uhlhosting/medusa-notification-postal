@@ -1,4 +1,5 @@
 import { z } from "@medusajs/framework/zod"
+import { POSTAL_TEMPLATE_NAMES } from "../../../../lib/postal-template-examples"
 
 const MAX_EMAIL = 254
 const MAX_NAME = 255
@@ -16,10 +17,10 @@ const emailList = z.union([
 export const postalSendTestSchema = z
   .object({
     to: emailList.optional(),
-    from: email.optional(),
     from_name: z.string().trim().max(MAX_NAME).optional(),
     reply_to: email.optional(),
-    template: z.string().trim().max(MAX_NAME).optional(),
+    // Only registered templates; a test always sends from the configured sender.
+    template: z.enum(POSTAL_TEMPLATE_NAMES).optional(),
     subject: z.string().trim().min(1).max(MAX_SUBJECT).optional(),
     html: z.string().max(MAX_BODY).optional(),
     text: z.string().max(MAX_BODY).optional(),

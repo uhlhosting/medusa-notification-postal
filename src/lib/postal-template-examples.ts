@@ -656,3 +656,12 @@ export const isPostalTemplateName = (
   value: string
 ): value is PostalTemplateName =>
   Object.prototype.hasOwnProperty.call(POSTAL_TEMPLATE_REGISTRY, value)
+
+/**
+ * Every registered template name, including `default`, which the template
+ * picker omits. Used as the `z.enum` of the test-send HTTP schema.
+ */
+export const POSTAL_TEMPLATE_NAMES = Object.keys(POSTAL_TEMPLATE_REGISTRY) as [
+  PostalTemplateName,
+  ...PostalTemplateName[],
+]

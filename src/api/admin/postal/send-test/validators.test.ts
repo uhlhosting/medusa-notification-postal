@@ -31,3 +31,24 @@ test("Postal test schema rejects settings, actions, and malformed recipients", (
     false
   )
 })
+
+test("Postal test schema accepts registered templates only", () => {
+  assert.equal(
+    postalSendTestSchema.safeParse({ template: "order-placed" }).success,
+    true
+  )
+  assert.equal(postalSendTestSchema.safeParse({ template: "default" }).success, true)
+  assert.equal(
+    postalSendTestSchema.safeParse({ template: "custom-operator-template" })
+      .success,
+    false
+  )
+})
+
+test("Postal test schema rejects a sender override", () => {
+  // A test proves the configured sender, so `from` is not accepted.
+  assert.equal(
+    postalSendTestSchema.safeParse({ from: "other@example.com" }).success,
+    false
+  )
+})
