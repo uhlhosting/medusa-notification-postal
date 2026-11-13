@@ -28,6 +28,13 @@ type NotificationModuleWithProviderRegistry = {
   }
 }
 
+const warn = (scope: ProviderScope, message: string) => {
+  const logger = scope.resolve(ContainerRegistrationKeys.LOGGER, {
+    allowUnregistered: true,
+  }) as Pick<Logger, "warn"> | undefined
+  logger?.warn(`[postal] ${message}`)
+}
+
 export const resolvePostalProvider = (
   scope: ProviderScope
 ): PostalNotificationService => {
@@ -40,18 +47,25 @@ export const resolvePostalProvider = (
   if (typeof retrieveProviderRegistration !== "function") {
     const message =
       "The installed Notification module exposes no provider registry; this Medusa version is not supported by the Postal provider lookup"
-    const logger = scope.resolve(ContainerRegistrationKeys.LOGGER, {
-      allowUnregistered: true,
-    }) as Pick<Logger, "warn"> | undefined
-    logger?.warn(`[postal] ${message}`)
+    warn(scope, message)
 
     throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, message)
   }
 
-  const service = retrieveProviderRegistration.call(
-    registry,
-    POSTAL_PROVIDER_ID
-  ) as PostalNotificationService | undefined
+  let service: PostalNotificationService | undefined
+
+  try {
+    service = retrieveProviderRegistration.call(registry, POSTAL_PROVIDER_ID) as
+      | PostalNotificationService
+      | undefined
+  } catch {
+    // The registry throws a plain Error when no provider is registered under
+    // the id, or when the provider failed to construct (e.g. a saved base_url
+    // the operator did not approve). It logs the cause itself, so only a fixed
+    // message is added here and the registry error is never echoed.
+    warn(scope, "Postal notification provider could not be resolved from the Notification module")
+    service = undefined
+  }
 
   if (!service) {
     throw new MedusaError(

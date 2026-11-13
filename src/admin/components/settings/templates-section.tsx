@@ -56,7 +56,7 @@ const RowActions = ({ row }: { row: PostalTemplateReferenceRow }) => {
                   {
                     icon: <PaperPlane />,
                     label: t("settings.actions.sendTest"),
-                    to: `send-test?template=${row.template}`,
+                    to: `send-test/${row.template}`,
                   },
                 ]),
           ],

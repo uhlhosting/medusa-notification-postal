@@ -12,6 +12,7 @@ import { useDate, useQueryParams } from "@medusajs/dashboard/hooks"
 import { keepPreviousData } from "@tanstack/react-query"
 import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
+import { useLocation } from "react-router-dom"
 import type { AdminPostalNotification } from "../../../lib/postal-admin-api"
 import { usePostalNotifications } from "../../hooks/api/postal"
 import { toPostalMessageId } from "../../lib/postal-message"
@@ -58,6 +59,7 @@ const RowActions = ({ externalId }: { externalId: string | null }) => {
 export const NotificationsSection = () => {
   const { t } = useTranslation("postal")
   const { getFullDate } = useDate()
+  const { search } = useLocation()
   const params = useQueryParams(
     ["offset", "q", "status"],
     NOTIFICATIONS_TABLE_PREFIX
@@ -149,7 +151,9 @@ export const NotificationsSection = () => {
         actions={[
           {
             label: t("settings.actions.sendTest"),
-            to: "/settings/postal/send-test",
+            // The Activity page's own `send-test` child. Carrying the table
+            // search lets the modal close back to the same filters and page.
+            to: `send-test${search}`,
           },
         ]}
         emptyState={{

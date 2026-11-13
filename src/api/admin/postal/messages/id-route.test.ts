@@ -14,13 +14,22 @@ const scopeWith = (provider: unknown) => ({
   },
 })
 
-test("message route resolves the Postal provider and returns one message resource", async () => {
+test("message route resolves the Postal provider and returns only the delivery state", async () => {
   let payload: any
   await GET(
     {
       params: { id: "42" },
       scope: scopeWith({
-        getMessageDetails: async (id: number) => ({ id, status: { status: "Sent" }, details: { subject: "Test" } }),
+        getMessageDetails: async (id: number) => ({
+          id,
+          token: "message-token",
+          status: { status: "Sent" },
+          details: { subject: "Test" },
+          plain_body: "Reset: https://shop.example.com/reset?token=secret",
+          html_body: "<a href=\"https://shop.example.com/reset?token=secret\">Reset</a>",
+          raw_message: "raw",
+          headers: { "x-reset": "secret" },
+        }),
         getMessageDeliveries: async (id: number) => [{ id: 7, status: "Sent", message: id }],
       }),
     } as any,

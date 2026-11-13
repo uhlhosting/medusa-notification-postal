@@ -28,6 +28,7 @@ import { useSendPostalTestEmail } from "../../hooks/api/postal"
 import {
   SEND_TEST_MESSAGE_FIELDS,
   createPostalSendTestFormSchema,
+  getDefaultTestRecipient,
   getEmptySendTestValues,
   toPostalSendTestPayload,
   type PostalSendTestFormValues,
@@ -54,7 +55,7 @@ export const SendTestForm = ({ settings, initialTemplate }: SendTestFormProps) =
       getSendablePostalTemplates() as [PostalTemplateName, ...PostalTemplateName[]],
     []
   )
-  const defaultRecipient = settings.test_to
+  const defaultRecipient = getDefaultTestRecipient(settings)
 
   const schema = useMemo(
     () =>
@@ -160,14 +161,19 @@ export const SendTestForm = ({ settings, initialTemplate }: SendTestFormProps) =
   const textField = (
     name: Exclude<keyof PostalSendTestFormValues, "template">,
     label: string,
-    options: { hint?: string; placeholder?: string; type?: string } = {}
+    options: {
+      hint?: string
+      placeholder?: string
+      type?: string
+      optional?: boolean
+    } = {}
   ) => (
     <Form.Field
       control={form.control}
       name={name}
       render={({ field }) => (
         <Form.Item>
-          <Form.Label optional>{label}</Form.Label>
+          <Form.Label optional={options.optional ?? true}>{label}</Form.Label>
           <Form.Control>
             <Input
               {...field}
@@ -270,6 +276,7 @@ export const SendTestForm = ({ settings, initialTemplate }: SendTestFormProps) =
                     )}
                   />
                   {textField("to", t("sendTest.fields.to"), {
+                    optional: Boolean(defaultRecipient),
                     placeholder: defaultRecipient ?? "recipient@example.com",
                     hint: defaultRecipient
                       ? t("sendTest.hints.toWithDefault", {

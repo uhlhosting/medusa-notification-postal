@@ -414,7 +414,7 @@ test("lookup helpers normalize ids and fetch the expected endpoints", async () =
   assert.deepEqual(details, { message_id: "msg_42" })
   assert.deepEqual(deliveries, [{ id: 7, status: "SoftFail" }])
   assert.equal(calls[0]?.url, "https://postal.example.com/api/v1/messages/message")
-  assert.deepEqual(calls[0]?.body, { id: 42, _expansions: true })
+  assert.deepEqual(calls[0]?.body, { id: 42, _expansions: ["status", "details"] })
   assert.equal(calls[1]?.url, "https://postal.example.com/api/v1/messages/deliveries")
   assert.deepEqual(calls[1]?.body, { id: 99 })
 })

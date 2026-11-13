@@ -7,9 +7,11 @@ import {
 import {
   SEND_TEST_LIMITS,
   createPostalSendTestFormSchema,
+  getDefaultTestRecipient,
   getEmptySendTestValues,
   toPostalSendTestPayload,
 } from "./send-test-form"
+import { resolvePostalTestRecipients } from "../../workflows/steps/validate-postal-test-recipient"
 import { getSendablePostalTemplates } from "./template-reference"
 
 const messages = {
@@ -45,7 +47,23 @@ test("an empty form relies on the server defaults and passes the strict schema",
   assert.equal(postalSendTestSchema.safeParse(payload).success, true)
 })
 
-test("without a default test recipient a recipient is required", () => {
+test("the default recipient follows the server fallback: test recipient, then sender", () => {
+  const recipients = (settings: { test_to: string | null; from: string | null }) =>
+    resolvePostalTestRecipients(settings)
+
+  for (const settings of [
+    { test_to: "qa@example.com", from: "shop@example.com" },
+    { test_to: null, from: "shop@example.com" },
+  ]) {
+    assert.equal(getDefaultTestRecipient(settings), recipients(settings)[0])
+  }
+
+  const none = { test_to: null, from: null }
+  assert.equal(getDefaultTestRecipient(none), null)
+  assert.throws(() => recipients(none))
+})
+
+test("without a default test recipient or sender a recipient is required", () => {
   const values = getEmptySendTestValues("order-placed")
   const result = schemaFor(false).safeParse(values)
 

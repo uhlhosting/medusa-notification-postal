@@ -50,6 +50,8 @@ type PostalApiData = Record<string, unknown>
 const isPostalApiObject = (value: unknown): value is PostalApiData =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value)
 
+export const POSTAL_MESSAGE_EXPANSIONS = ["status", "details"] as const
+
 const isPostalApiList = (value: unknown): value is PostalApiData[] =>
   Array.isArray(value)
 
@@ -435,10 +437,12 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     return await this.sendViaApi(payload)
   }
 
+  // Only the delivery-state expansions: never the bodies, headers,
+  // attachments or raw message, which can carry one-time links.
   async getMessageDetails(id: string | number) {
     return await this.fetchPostalApi("messages/message", {
       id: parsePostalMessageId(id),
-      _expansions: true,
+      _expansions: POSTAL_MESSAGE_EXPANSIONS,
     })
   }
 

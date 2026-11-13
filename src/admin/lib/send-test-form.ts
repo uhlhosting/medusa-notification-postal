@@ -1,5 +1,6 @@
 import { z } from "zod"
 import type { PostalSendTestBody } from "../../api/admin/postal/send-test/validators"
+import type { AdminPostalSettingsResponse } from "../../lib/postal-admin-api"
 import type { PostalTemplateName } from "../../lib/postal-template-examples"
 
 // The limits of the strict server schema (send-test/validators.ts), mirrored
@@ -70,6 +71,14 @@ const isHeaderObject = (value: string) => {
   )
 }
 
+/**
+ * Where a test without `to` goes: the default test recipient, else the
+ * sender, exactly as the server resolves it (resolvePostalTestRecipients).
+ */
+export const getDefaultTestRecipient = (
+  settings: Pick<AdminPostalSettingsResponse["settings"], "test_to" | "from">
+) => settings.test_to || settings.from || null
+
 /** Fields on the Message tab; every other field lives on the Advanced tab. */
 export const SEND_TEST_MESSAGE_FIELDS = [
   "template",
@@ -82,7 +91,9 @@ export const SEND_TEST_MESSAGE_FIELDS = [
 /**
  * The send-test form schema. Lists and JSON objects are typed as text and
  * validated here; `toPostalSendTestPayload` turns them into the request body.
- * Without a default test recipient (`hasDefaultRecipient`), `to` is required.
+ * Without a default recipient (`hasDefaultRecipient`: neither a default test
+ * recipient nor a sender is configured), `to` is required, as the server
+ * would reject the request.
  */
 export const createPostalSendTestFormSchema = (
   messages: PostalSendTestFormMessages,

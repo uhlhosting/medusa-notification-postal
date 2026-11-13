@@ -18,16 +18,18 @@ const createResponse = () => {
   return { output, response }
 }
 
-const scopeWithRegistry = (provider: unknown) => ({
+const scopeWithLookup = (retrieveProviderRegistration: () => unknown) => ({
   resolve: (key: string) => {
-    assert.equal(key, "notification")
-    return {
-      notificationProviderService_: {
-        retrieveProviderRegistration: () => provider,
-      },
+    if (key === "logger") {
+      return { warn: () => undefined }
     }
+
+    assert.equal(key, "notification")
+    return { notificationProviderService_: { retrieveProviderRegistration } }
   },
 })
+
+const scopeWithRegistry = (provider: unknown) => scopeWithLookup(() => provider)
 
 test("health route reports the resolved Postal provider as active", async () => {
   const { output, response } = createResponse()
@@ -51,6 +53,24 @@ test("health route reports a missing provider as unavailable", async () => {
   const { output, response } = createResponse()
 
   await GET({ scope: scopeWithRegistry(undefined) } as any, response as any)
+
+  assert.equal(output.status, 503)
+  assert.deepEqual(output.payload, { health: { status: "unavailable" } })
+})
+
+// @medusajs/notification throws a plain Error for an unregistered provider or
+// one whose constructor failed; health must still answer 503 (invariant 18).
+test("health route reports a provider the registry cannot resolve as unavailable", async () => {
+  const { output, response } = createResponse()
+
+  await GET(
+    {
+      scope: scopeWithLookup(() => {
+        throw new Error("Unable to retrieve the notification provider with id: postal")
+      }),
+    } as any,
+    response as any
+  )
 
   assert.equal(output.status, 503)
   assert.deepEqual(output.payload, { health: { status: "unavailable" } })

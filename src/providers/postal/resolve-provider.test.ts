@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { createRequire } from "node:module"
-import { MedusaError } from "@medusajs/framework/utils"
+import { asValue } from "@medusajs/framework/awilix"
+import { MedusaError, createMedusaContainer } from "@medusajs/framework/utils"
 import {
   POSTAL_PROVIDER_ID,
   resolvePostalProvider,
@@ -70,18 +71,70 @@ test("resolvePostalProvider reports an unsupported Notification module loudly", 
   }
 })
 
+test("resolvePostalProvider reports a registry lookup failure as unavailable without echoing it", () => {
+  const warnings: string[] = []
+
+  assert.throws(
+    () =>
+      resolvePostalProvider(
+        scopeFor(
+          {
+            notificationProviderService_: {
+              retrieveProviderRegistration: () => {
+                throw new Error("Unable to retrieve the notification provider with id: postal")
+              },
+            },
+          },
+          warnings
+        )
+      ),
+    (error: unknown) =>
+      error instanceof MedusaError &&
+      error.type === MedusaError.Types.UNEXPECTED_STATE &&
+      error.message === "Postal notification provider is not loaded"
+  )
+  assert.equal(warnings.length, 1)
+  assert.doesNotMatch(warnings[0]!, /Unable to retrieve/)
+})
+
+const loadNotificationServices = () => {
+  const { discoveryPath } = require("@medusajs/medusa/notification") as {
+    discoveryPath: string
+  }
+
+  return createRequire(discoveryPath)("./services")
+}
+
+// The installed registry throws (it never returns undefined) when no provider
+// is registered under the id; that must still read as "not loaded".
+test("resolvePostalProvider treats an unregistered provider in the installed registry as not loaded", () => {
+  const { NotificationProviderService } = loadNotificationServices()
+  const container = createMedusaContainer()
+  const registryErrors: string[] = []
+  container.register({
+    logger: asValue({ error: (message: string) => void registryErrors.push(message) }),
+    notificationProviderRepository: asValue({}),
+  })
+  const registry = new NotificationProviderService(container.cradle)
+
+  assert.throws(
+    () => resolvePostalProvider(scopeFor({ notificationProviderService_: registry })),
+    (error: unknown) =>
+      error instanceof MedusaError &&
+      error.type === MedusaError.Types.UNEXPECTED_STATE &&
+      error.message === "Postal notification provider is not loaded"
+  )
+  assert.equal(registryErrors.length, 1)
+})
+
 /*
   The registry is internal to @medusajs/notification. Pin the two members the
   lookup depends on against the installed version, so a Medusa upgrade that
   renames either fails here rather than in production.
 */
 test("the installed Notification module still exposes the provider registry this lookup reads", () => {
-  const { discoveryPath } = require("@medusajs/medusa/notification") as {
-    discoveryPath: string
-  }
-  const notificationRequire = createRequire(discoveryPath)
   const { NotificationModuleService, NotificationProviderService } =
-    notificationRequire("./services")
+    loadNotificationServices()
 
   assert.equal(
     typeof NotificationProviderService.prototype.retrieveProviderRegistration,

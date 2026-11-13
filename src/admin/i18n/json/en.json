@@ -36,7 +36,7 @@
     "emailList": "Enter up to 50 valid e-mail addresses, separated by commas.",
     "jsonObject": "Enter a JSON object.",
     "headers": "Enter a JSON object whose values are strings.",
-    "recipientRequired": "Enter a recipient, or configure a default test recipient first.",
+    "recipientRequired": "Enter a recipient, or configure a default test recipient or sender first.",
     "tooLong": "This value is too long."
   },
   "edit": {

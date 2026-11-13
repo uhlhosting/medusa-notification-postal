@@ -213,7 +213,7 @@ export const TemplatePreview = ({ template }: TemplatePreviewProps) => {
           </RouteDrawer.Close>
           {template !== "default" && (
             <Button size="small" asChild>
-              <Link to={`/settings/postal/send-test?template=${template}`}>
+              <Link to={`/settings/postal/send-test/${template}`}>
                 <PaperPlane />
                 {t("settings.actions.sendTest")}
               </Link>

@@ -36,7 +36,7 @@
     "emailList": "Geben Sie bis zu 50 gültige E-Mail-Adressen ein, getrennt durch Kommas.",
     "jsonObject": "Geben Sie ein JSON-Objekt ein.",
     "headers": "Geben Sie ein JSON-Objekt mit Zeichenketten als Werten ein.",
-    "recipientRequired": "Geben Sie einen Empfänger ein oder konfigurieren Sie zuerst einen Standard-Testempfänger.",
+    "recipientRequired": "Geben Sie einen Empfänger ein oder konfigurieren Sie zuerst einen Standard-Testempfänger oder Absender.",
     "tooLong": "Dieser Wert ist zu lang."
   },
   "edit": {

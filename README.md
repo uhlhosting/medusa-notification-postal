@@ -134,10 +134,11 @@ the dashboard's own layouts and components:
 | --- | --- |
 | `/settings/postal` | Sender, Postal server URL, default test recipient, transport, provider status and secret status (configured or missing, never a value), the built-in templates and the webhook callback path. Widget zones `postal.settings` and `postal.settings.side`. |
 | `/settings/postal/edit` | Drawer to edit the non-secret settings. Only changed fields are saved; an emptied field falls back to its environment variable after the restart. |
-| `/settings/postal/send-test` | Sends a test e-mail through `sendPostalTestWorkflow`. Add `?template=<name>` to preselect a template. |
+| `/settings/postal/send-test` | Sends a test e-mail through `sendPostalTestWorkflow`. `/settings/postal/send-test/<name>` preselects a template. Without a recipient the test goes to the default test recipient, else to the sender. |
 | `/settings/postal/templates/:name` | Template preview: rendered HTML, source and example payload. |
 | `/settings/postal/activity` | Sent e-mails and recorded delivery events (paginated, searchable and filterable by status; the state lives in the URL), plus the tokenized webhook URL to paste into Postal. Widget zone `postal.activity`. |
 | `/settings/postal/activity/messages/:id` | Live details and delivery attempts of one Postal message. |
+| `/settings/postal/activity/send-test` | The send-test form opened from the Activity page; it closes back to Activity with its table state. |
 
 The widget zones are declared for `defineWidgetConfig` in the package types.
 
@@ -381,7 +382,7 @@ Every `/admin` route requires an authenticated Medusa admin user (session, beare
 | `GET /admin/postal/notifications` | `limit` (1–100, default 20), `offset`, `status` (`pending`, `success`, `failure`), `q` (matches `template` or `external_id`) | `{ notifications, count, limit, offset }`, newest first |
 | `GET /admin/postal/webhooks` | `limit` (1–100, default 25), `offset`, `status`, `event_type`, `q` (matches `message_id`) | `{ events, count, limit, offset }`, newest first |
 | `GET /admin/postal/webhook-url` | | `{ webhook: { path, callback_url } }`; `404` without `POSTAL_WEBHOOK_TOKEN` |
-| `GET /admin/postal/messages/:id` | numeric Postal message id | `{ message: { id, ...details, deliveries } }`; `400` for a non-numeric id, `404` for an unknown one |
+| `GET /admin/postal/messages/:id` | numeric Postal message id | `{ message: { id, status, details, deliveries } }`; `400` for a non-numeric id, `404` for an unknown one |
 
 `/admin/postal/notifications` lists only notifications sent by the `postal` provider and selects `id`, `channel`, `template`, `status`, `external_id`, `provider_id` and `created_at`: never recipients, template data or provider payloads. `/admin/postal/webhooks` selects only `id`, `event_type`, `status`, `message_id`, `occurred_at` and `created_at`. Both reject any other query parameter, including `fields` and `order`.
 
@@ -405,7 +406,7 @@ These changes affect callers:
 - **`sendPostalEmailWorkflow` returns `{ notifications, deduplicated }`** instead of `{ success, delivery, deliveries }`, and stores `workflow_event` in the notification's `trigger_type`. A send without `workflow_run_id` is now keyed by the workflow transaction id.
 - **`publishPostalWebhookWorkflow` takes `{ id }`** instead of a bare id string, and returns `{ id, published }`.
 - **`POST /admin/postal/send-test` is stricter.** `template` must be a registered template name and `from` is rejected (a test always uses the configured sender); both answer `400`. A custom `html` or `text` body is sent as given, without the example's other part. `workflow_run_id` is now `postaltest_<ulid>` and equals the workflow transaction id. The response is `{ workflow_run_id, to, delivery: { id, to, subject, delivered_at } }` (no constant `success` field), where `delivered_at` is the notification's creation time and `id`/`delivered_at` are `null` when the send was deduplicated.
-- **Admin routes return resource envelopes.** `GET`/`POST /admin/plugin-settings/postal` return `{ settings: { ...public settings, pending_restart } }` (the `diagnostics`, `ok`, `action`, `code`, `type`, `status`, `requires_restart`, `ready_for_test` and `validation_error` fields are gone), and `POST` takes the settings fields as the body (`{ from, base_url, test_to, auth_type }`) instead of `{ action: "save", settings }`. `GET /admin/postal/health` returns `{ health: { status: "ok", auth_type, mode } }`, or `503` with `{ health: { status: "unavailable" } }`. `GET /admin/postal/messages/:id` returns `{ message: { id, ...postal message, deliveries } }`; an unknown message is `404`.
+- **Admin routes return resource envelopes.** `GET`/`POST /admin/plugin-settings/postal` return `{ settings: { ...public settings, pending_restart } }` (the `diagnostics`, `ok`, `action`, `code`, `type`, `status`, `requires_restart`, `ready_for_test` and `validation_error` fields are gone), and `POST` takes the settings fields as the body (`{ from, base_url, test_to, auth_type }`) instead of `{ action: "save", settings }`. `GET /admin/postal/health` returns `{ health: { status: "ok", auth_type, mode } }`, or `503` with `{ health: { status: "unavailable" } }`. `GET /admin/postal/messages/:id` returns `{ message: { id, status, details, deliveries } }` (only the delivery state: message bodies, headers, attachments and the raw message are no longer requested from Postal or returned); an unknown message is `404`.
 - **`GET /admin/postal/webhook-url` no longer returns the bare token.** It returns `{ webhook: { path, callback_url } }`, where `callback_url` is `null` without a configured backend origin, and answers `404` when `POSTAL_WEBHOOK_TOKEN` is unset.
 - **The webhook acknowledgement changed.** `POST /postal/webhooks/:token` answers `202` with `{ event: { id, event_type, status } }`, or `{ ignored: true }` for callbacks that are not recorded. A present but mistyped envelope key (`event`, `uuid`, `timestamp`, `payload`) is rejected with `400`.
 - **New `GET /admin/postal/notifications`.** See [Admin API](#admin-api).
