@@ -1,4 +1,4 @@
-import { Heading, Text } from "@medusajs/ui"
+import { Heading } from "@medusajs/ui"
 import { RouteDrawer } from "@medusajs/dashboard/components"
 import { useTranslation } from "react-i18next"
 import { EditSettingsForm } from "../../../../components/settings/edit-settings-form"
@@ -18,10 +18,8 @@ const PostalSettingsEdit = () => {
         <RouteDrawer.Title asChild>
           <Heading>{t("edit.title")}</Heading>
         </RouteDrawer.Title>
-        <RouteDrawer.Description asChild>
-          <Text size="small" className="text-ui-fg-subtle">
-            {t("edit.description")}
-          </Text>
+        <RouteDrawer.Description className="text-ui-fg-subtle">
+          {t("edit.description")}
         </RouteDrawer.Description>
       </RouteDrawer.Header>
       {!isPending && settings && <EditSettingsForm settings={settings} />}

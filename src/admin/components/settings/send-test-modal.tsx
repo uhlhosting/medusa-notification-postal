@@ -1,4 +1,5 @@
 import { RouteFocusModal } from "@medusajs/dashboard/components"
+import { useTranslation } from "react-i18next"
 import type { PostalTemplateName } from "../../../lib/postal-template-examples"
 import { usePostalSettings } from "../../hooks/api/postal"
 import { SendTestForm } from "./send-test-form"
@@ -19,6 +20,7 @@ type PostalSendTestModalProps = {
 export const PostalSendTestModal = ({
   template = DEFAULT_TEMPLATE,
 }: PostalSendTestModalProps) => {
+  const { t } = useTranslation("postal")
   const { settings, isPending, isError, error } = usePostalSettings()
 
   if (isError) {
@@ -27,8 +29,13 @@ export const PostalSendTestModal = ({
 
   return (
     <RouteFocusModal>
-      {!isPending && settings && (
+      {!isPending && settings ? (
         <SendTestForm settings={settings} initialTemplate={template} />
+      ) : (
+        // The dialog needs an accessible title while the form is loading.
+        <RouteFocusModal.Title className="sr-only">
+          {t("sendTest.title")}
+        </RouteFocusModal.Title>
       )}
     </RouteFocusModal>
   )

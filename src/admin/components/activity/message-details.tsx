@@ -106,10 +106,8 @@ export const MessageDetails = ({ id }: MessageDetailsProps) => {
         <RouteDrawer.Title asChild>
           <Heading>{t("message.title")}</Heading>
         </RouteDrawer.Title>
-        <RouteDrawer.Description asChild>
-          <Text size="small" className="text-ui-fg-subtle">
-            {t("message.description", { id })}
-          </Text>
+        <RouteDrawer.Description className="text-ui-fg-subtle">
+          {t("message.description", { id })}
         </RouteDrawer.Description>
       </RouteDrawer.Header>
       <RouteDrawer.Body className="flex flex-1 flex-col overflow-y-auto p-0">

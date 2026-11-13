@@ -283,6 +283,14 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
   protected sandboxRecipient_: string
   protected logger_: Pick<Logger, "info"> & Partial<Pick<Logger, "warn">>
 
+  /**
+   * Settles once this process has acknowledged the boot settings snapshot
+   * (true) or has nothing to acknowledge / failed to (false). It never
+   * rejects. The admin settings route awaits it so the restart notice reflects
+   * the running process on the first read after a restart.
+   */
+  readonly bootAcknowledgment: Promise<boolean>
+
   constructor(
     container: {
       logger: Pick<Logger, "info"> & Partial<Pick<Logger, "warn">>
@@ -329,9 +337,10 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       (snapshot && snapshot.test_to.trim()) ||
       String(process.env.POSTAL_TEST_TO || "").trim()
 
-    if (snapshot && settingsService) {
-      this.acknowledgeBootSettings(settingsService)
-    }
+    this.bootAcknowledgment =
+      snapshot && settingsService
+        ? this.acknowledgeBootSettings(settingsService)
+        : Promise.resolve(false)
   }
 
   static validateOptions(options: Record<string, unknown>) {
@@ -343,13 +352,16 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     admin's restart notice. The acknowledgment runs in the background: it is
     bookkeeping, so a failure is logged and never fails or delays a send.
   */
-  private acknowledgeBootSettings(settingsService: PostalPluginModuleService) {
-    void settingsService.acknowledgeBootSettings().catch((error: unknown) => {
+  private acknowledgeBootSettings(
+    settingsService: PostalPluginModuleService
+  ): Promise<boolean> {
+    return settingsService.acknowledgeBootSettings().catch((error: unknown) => {
       this.logWarning(
         `Postal settings restart acknowledgment failed and remains pending: ${
           error instanceof Error ? error.message : String(error)
         }`
       )
+      return false
     })
   }
 

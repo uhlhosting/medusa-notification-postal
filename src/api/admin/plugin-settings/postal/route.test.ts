@@ -171,3 +171,82 @@ test("postal settings POST runs the save workflow with the body and returns publ
   assert.equal(payload.settings.pending_restart, true)
   assert.equal(JSON.stringify(payload).includes("postal-secret"), false)
 })
+
+test("postal settings GET waits for the provider's boot acknowledgment before reading", async () => {
+  const order: string[] = []
+  let acknowledge!: (value: boolean) => void
+  const bootAcknowledgment = new Promise<boolean>((resolve) => {
+    acknowledge = resolve
+  })
+  const req = {
+    scope: {
+      resolve: (name: string) => {
+        if (name === "notification") {
+          return {
+            notificationProviderService_: {
+              retrieveProviderRegistration: () => {
+                order.push("provider")
+                return { bootAcknowledgment }
+              },
+            },
+          }
+        }
+        if (name === "query") {
+          return {
+            graph: async () => {
+              order.push("read")
+              return { data: [{ id: "postal", auth_type: "smtp-api", from_address: "", base_url: "", test_to: "", pending_restart: false }] }
+            },
+          }
+        }
+        return null
+      },
+    },
+  } as any
+  let body: any
+  const res = { json: (payload: any) => (body = payload) } as any
+
+  const pending = GET(req, res)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(order, ["provider"])
+
+  order.push("acknowledged")
+  acknowledge(true)
+  await pending
+
+  assert.deepEqual(order, ["provider", "acknowledged", "read"])
+  assert.equal(body.settings.pending_restart, false)
+})
+
+test("postal settings GET still answers when the provider cannot be resolved", async () => {
+  const warnings: string[] = []
+  const req = {
+    scope: {
+      resolve: (name: string) => {
+        if (name === "notification") {
+          return {
+            notificationProviderService_: {
+              retrieveProviderRegistration: () => {
+                throw new Error("not registered")
+              },
+            },
+          }
+        }
+        if (name === "logger") {
+          return { warn: (message: string) => warnings.push(message) }
+        }
+        if (name === "query") {
+          return { graph: async () => ({ data: [] }) }
+        }
+        return null
+      },
+    },
+  } as any
+  let body: any
+  const res = { json: (payload: any) => (body = payload) } as any
+
+  await GET(req, res)
+
+  assert.equal(body.settings.provider_id, "postal")
+  assert.equal(warnings.length, 1)
+})

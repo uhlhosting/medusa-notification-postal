@@ -97,10 +97,8 @@ export const TemplatePreview = ({ template }: TemplatePreviewProps) => {
         <RouteDrawer.Title asChild>
           <Heading>{label}</Heading>
         </RouteDrawer.Title>
-        <RouteDrawer.Description asChild>
-          <Text size="small" className="text-ui-fg-subtle">
-            {t(`templates.items.${template}.purpose`)}
-          </Text>
+        <RouteDrawer.Description className="text-ui-fg-subtle">
+          {t(`templates.items.${template}.purpose`)}
         </RouteDrawer.Description>
       </RouteDrawer.Header>
       <RouteDrawer.Body className="flex flex-1 flex-col overflow-y-auto p-0">

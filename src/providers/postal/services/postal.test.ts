@@ -1384,6 +1384,8 @@ test("a failed acknowledgment is logged with its cause and never fails delivery"
   assert.equal(calls.length, 1)
   assert.equal(warnings.length, 1)
   assert.match(warnings[0]!, /restart acknowledgment failed and remains pending: database unavailable/)
+  // The settings route awaits this; a failure settles it to false, never rejects.
+  assert.equal(await service.bootAcknowledgment, false)
 })
 
 test("a saved destination that differs from the provider base_url blocks the provider", () => {
