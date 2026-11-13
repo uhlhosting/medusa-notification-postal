@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { MedusaError } from "@medusajs/framework/utils"
+import { asValue } from "@medusajs/framework/awilix"
+import { createMedusaContainer, MedusaError } from "@medusajs/framework/utils"
 import {
   PostalNotificationService,
   resolvePostalSandbox,
@@ -330,6 +331,7 @@ test("send validates notification shape and wraps unexpected fetch errors", asyn
         to: ["user@example.com"],
         provider_data: {
           subject: "Order confirmation",
+          text: "Thanks for your order",
         },
         template: "order-placed",
       } as never),
@@ -435,7 +437,7 @@ test("an empty delivery list is a valid answer and an object is not", async () =
   await assert.rejects(() => service.getMessageDetails(5), MedusaError)
 })
 
-test("send falls back to notification.data and recipient message ids", async () => {
+test("send reads transport input from provider_data only and uses recipient message ids", async () => {
   const service = createService()
   const calls: Array<{ url: string; body: any }> = []
 
@@ -460,7 +462,15 @@ test("send falls back to notification.data and recipient message ids", async () 
 
   const result = await service.send({
     to: ["user@example.com"],
+    // Template variables are stored and shown to Admin users; they must never
+    // steer the sender, recipients or headers.
     data: {
+      from: "attacker@example.com",
+      bcc: "attacker@example.com",
+      subject: "Injected subject",
+      headers: { "X-Injected": "yes" },
+    },
+    provider_data: {
       from: "orders@example.com",
       from_name: "Orders",
       reply_to: "reply@example.com",
@@ -483,8 +493,8 @@ test("send falls back to notification.data and recipient message ids", async () 
   assert.deepEqual(result, { id: "321" })
   assert.equal(calls[0]?.url, "https://postal.example.com/api/v1/send/message")
   assert.equal(calls[0]?.body.to[0], "user@example.com")
-  assert.equal(calls[0]?.body.cc?.[0], undefined)
-  assert.equal(calls[0]?.body.bcc?.[0], undefined)
+  assert.equal(calls[0]?.body.cc, undefined)
+  assert.equal(calls[0]?.body.bcc, undefined)
   assert.equal(calls[0]?.body.from, "Orders <orders@example.com>")
   assert.equal(calls[0]?.body.reply_to, "reply@example.com")
   assert.equal(calls[0]?.body.subject, "Order confirmation")
@@ -497,6 +507,66 @@ test("send falls back to notification.data and recipient message ids", async () 
   assert.equal(calls[0]?.body.headers["Reply-To"], "reply@example.com")
   assert.equal(calls[0]?.body.headers["List-Unsubscribe"], "<mailto:unsubscribe@example.com>")
   assert.equal(calls[0]?.body.headers["X-Postal-Custom-Arg-order-id"], "ord_2")
+  assert.equal(calls[0]?.body.headers["X-Injected"], undefined)
+})
+
+test("send refuses a notification whose content is only in data", async () => {
+  const service = createService()
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    throw new Error("unexpected request")
+  }) as unknown as typeof fetch
+
+  await assert.rejects(
+    service.send({
+      to: ["user@example.com"],
+      data: { subject: "Order confirmation", text: "Thanks for your order" },
+      template: "order-placed",
+    } as never),
+    /requires a subject and an html or text body/
+  )
+  assert.equal(calls, 0)
+})
+
+test("send never mails a built-in example when content is missing", async () => {
+  const service = createService()
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    throw new Error("unexpected request")
+  }) as unknown as typeof fetch
+
+  for (const template of ["password-reset", "order-placed", "unknown-template"]) {
+    await assert.rejects(
+      service.send({ to: ["customer@example.com"], template } as never),
+      (error: unknown) =>
+        error instanceof MedusaError &&
+        error.type === MedusaError.Types.INVALID_DATA
+    )
+  }
+  assert.equal(calls, 0)
+})
+
+test("send returns no external id when Postal accepts without a message id", async () => {
+  const warnings: string[] = []
+  const service = new PostalNotificationService(
+    { logger: { ...logger, warn: (message: string) => void warnings.push(message) } },
+    { from: "ops@example.com", base_url: "https://postal.example.com", api_key: "secret" }
+  )
+  globalThis.fetch = (async () => ({
+    ok: true,
+    json: async () => ({ status: "ok", data: { messages: {} } }),
+  })) as unknown as typeof fetch
+
+  const result = await service.send({
+    to: ["user@example.com"],
+    provider_data: { subject: "Order confirmation", text: "Thanks" },
+  } as never)
+
+  assert.deepEqual(result, {})
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0]!, /without returning a message id/)
 })
 
 test("send omits Reply-To when the sender reply_to is invalid", async () => {
@@ -519,6 +589,7 @@ test("send omits Reply-To when the sender reply_to is invalid", async () => {
       from: "orders@example.com",
       reply_to: "bad\r\nreply@example.com",
       subject: "Order confirmation",
+      text: "Thanks for your order",
     },
     template: "order-placed",
   } as never)
@@ -550,6 +621,7 @@ test("send builds a payload from provider_data headers without attachments", asy
       from: "orders@example.com",
       reply_to: "reply@example.com",
       subject: "Order confirmation",
+      text: "Thanks for your order",
       headers: {
         "X-Trace-Id": "trace-3",
       },
@@ -569,7 +641,6 @@ test("helper methods normalize addresses, attachments, and health snapshots", ()
   const service = createService()
   const normalizeEmails = (service as any).normalizeEmails.bind(service)
   const normalizeAttachments = (service as any).normalizeAttachments.bind(service)
-  const stripHtml = (service as any).stripHtml.bind(service)
   const getFirstRecipientMessage = (service as any).getFirstRecipientMessage.bind(service)
   const normalizePostalLookupId = (service as any).normalizePostalLookupId.bind(service)
 
@@ -592,7 +663,6 @@ test("helper methods normalize addresses, attachments, and health snapshots", ()
       },
     ]
   )
-  assert.equal(stripHtml("<p>Hello <strong>world</strong></p>"), "Hello world")
   assert.equal(getFirstRecipientMessage(null), null)
   assert.deepEqual(
     getFirstRecipientMessage({
@@ -665,41 +735,43 @@ test("sandbox is off unless POSTAL_SANDBOX explicitly turns it on", async () => 
   await withEnv(
     { POSTAL_SANDBOX: undefined, POSTAL_TEST_TO: "sandbox@example.com", NODE_ENV: "development" },
     async () => {
-      assert.equal(resolvePostalSandbox().enabled, false)
+      assert.equal(resolvePostalSandbox("sandbox@example.com").enabled, false)
     }
   )
 
   await withEnv(
     { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: "sandbox@example.com", NODE_ENV: "production" },
     async () => {
-      assert.equal(resolvePostalSandbox().enabled, true)
+      assert.equal(resolvePostalSandbox("sandbox@example.com").enabled, true)
     }
   )
 
   for (const flag of ["1", "yes", "on", "TRUE"]) {
     await withEnv({ POSTAL_SANDBOX: flag }, async () => {
-      assert.equal(resolvePostalSandbox().enabled, true)
+      assert.equal(resolvePostalSandbox("sandbox@example.com").enabled, true)
     })
   }
 
   for (const flag of ["false", "0", "off", "", "maybe"]) {
     await withEnv({ POSTAL_SANDBOX: flag }, async () => {
-      assert.equal(resolvePostalSandbox().enabled, false)
+      assert.equal(resolvePostalSandbox("sandbox@example.com").enabled, false)
     })
   }
 })
 
 test("sandbox redirects every recipient and records who they were", async () => {
-  const service = createService()
   const calls = captureSend()
 
   await withEnv(
     { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: " sandbox@example.com " },
     async () => {
+      // The test recipient is resolved when the provider is constructed.
+      const service = createService()
       const result = await service.send({
         to: ["customer@example.com", "second@example.com"],
         provider_data: {
           subject: "Ihre Bestellung",
+          text: "Danke",
           cc: ["cc@example.com"],
           bcc: "bcc@example.com",
           headers: { "X-Trace-Id": "trace-sandbox" },
@@ -734,16 +806,18 @@ test("sandbox redirects every recipient and records who they were", async () => 
 })
 
 test("a caller cannot forge or overwrite the sandbox headers", async () => {
-  const service = createService()
   const calls = captureSend()
 
   await withEnv(
     { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: "sandbox@example.com" },
     async () => {
+      // The test recipient is resolved when the provider is constructed.
+      const service = createService()
       await service.send({
         to: ["customer@example.com"],
         provider_data: {
           subject: "Ihre Bestellung",
+          text: "Danke",
           headers: { "X-Postal-Sandbox-To": "someone-else@example.com" },
           custom_args: { "x-postal-sandbox": "false" },
         },
@@ -759,15 +833,16 @@ test("a caller cannot forge or overwrite the sandbox headers", async () => {
 })
 
 test("sandbox leaves recipients alone when it is off", async () => {
-  const service = createService()
   const calls = captureSend()
 
   await withEnv(
     { POSTAL_SANDBOX: "false", POSTAL_TEST_TO: "sandbox@example.com" },
     async () => {
+      // The test recipient is resolved when the provider is constructed.
+      const service = createService()
       await service.send({
         to: ["customer@example.com"],
-        provider_data: { subject: "Ihre Bestellung" },
+        provider_data: { subject: "Ihre Bestellung", text: "Danke" },
       } as never)
     }
   )
@@ -778,15 +853,16 @@ test("sandbox leaves recipients alone when it is off", async () => {
 })
 
 test("sandbox without a recipient sends as addressed rather than failing", async () => {
-  const service = createService()
   const calls = captureSend()
 
   await withEnv(
     { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: "" },
     async () => {
+      // The test recipient is resolved when the provider is constructed.
+      const service = createService()
       await service.send({
         to: ["customer@example.com"],
-        provider_data: { subject: "Ihre Bestellung" },
+        provider_data: { subject: "Ihre Bestellung", text: "Danke" },
       } as never)
     }
   )
@@ -798,16 +874,17 @@ test("sandbox without a recipient sends as addressed rather than failing", async
 })
 
 test("sandbox refuses a recipient that would inject a header", async () => {
-  const service = createService()
   captureSend()
 
   await withEnv(
     { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: "sandbox@example.com" },
     async () => {
+      // The test recipient is resolved when the provider is constructed.
+      const service = createService()
       await assert.rejects(
         service.send({
           to: ["victim@example.com\r\nBcc: attacker@example.com"],
-          provider_data: { subject: "Ihre Bestellung" },
+          provider_data: { subject: "Ihre Bestellung", text: "Danke" },
         } as never),
         MedusaError
       )
@@ -1174,4 +1251,245 @@ test("persisted boot sender rejects controls, Unicode and address lists before t
   for (const from of ["bad\r\n@example.invalid", "é@example.invalid", "one@example.invalid,two@example.invalid"]) {
     assert.throws(() => new PostalNotificationService({ logger, postalPlugin: { bootSettings: { auth_type: "smtp-api", base_url: "https://postal.example.com", from_address: from } } as never }, { from: "operator@example.invalid", base_url: "https://postal.example.com", api_key: "synthetic" }), /plain ASCII email address/)
   }
+})
+
+test("validateOptions enforces the full option contract Medusa checks at provider load", () => {
+  const valid = {
+    from: "ops@example.com",
+    base_url: "https://postal.example.com",
+    api_key: "secret",
+  }
+
+  assert.doesNotThrow(() => PostalNotificationService.validateOptions(valid))
+  assert.doesNotThrow(() =>
+    PostalNotificationService.validateOptions({ ...valid, request_timeout_ms: "5000" })
+  )
+  // localhost is refused per request, never at boot (invariant 11).
+  assert.doesNotThrow(() =>
+    PostalNotificationService.validateOptions({ ...valid, base_url: "http://localhost:5000" })
+  )
+
+  for (const invalid of [
+    { auth_type: "legacy" },
+    { base_url: "ftp://postal.example.com" },
+    { base_url: "https://user:pass@postal.example.com" },
+    { base_url: "https://postal.example.com?key=1" },
+    { base_url: "https://postal.example.com#x" },
+    { base_url: "not a url" },
+    { from: "Shop <ops@example.com>" },
+    { from: "one@example.com,two@example.com" },
+    { from: "ops@example.com\r\nBcc: victim@example.com" },
+    { request_timeout_ms: "ten seconds" },
+    { request_timeout_ms: { ms: 1000 } },
+  ]) {
+    assert.throws(
+      () => PostalNotificationService.validateOptions({ ...valid, ...invalid }),
+      (error: unknown) =>
+        error instanceof MedusaError &&
+        error.type === MedusaError.Types.INVALID_DATA
+    )
+  }
+})
+
+// A real Medusa container cradle: reading an unregistered key throws, and
+// registrations are visible to own-property checks only (there is no `has`).
+const cradle = (registrations: Record<string, unknown>) =>
+  createMedusaContainer().register(
+    Object.fromEntries(
+      Object.entries(registrations).map(([key, value]) => [key, asValue(value)])
+    )
+  ).cradle
+
+const bootSettings = (overrides: Record<string, unknown> = {}) => ({
+  id: "postal",
+  auth_type: "smtp-api",
+  from_address: "saved@example.com",
+  base_url: "https://postal.example.com/",
+  test_to: "saved-qa@example.com",
+  revision: 2,
+  ...overrides,
+})
+
+const providerOptions = {
+  from: "ops@example.com",
+  base_url: "https://postal.example.com",
+  api_key: "secret",
+}
+
+test("the provider runs on its options alone without the Postal module dependency", async () => {
+  const service = new PostalNotificationService(
+    cradle({ logger }) as never,
+    providerOptions
+  )
+  const calls = captureSend()
+
+  await service.send({
+    to: ["user@example.com"],
+    provider_data: { subject: "S", text: "t" },
+  } as never)
+
+  assert.equal(calls[0]?.body.from, "ops@example.com")
+})
+
+test("the provider applies the boot snapshot and acknowledges it in the background", async () => {
+  let acknowledgments = 0
+  const service = new PostalNotificationService(
+    cradle({
+      logger,
+      postalPlugin: {
+        bootSettings: bootSettings(),
+        // Never settles: delivery must not wait on the acknowledgment.
+        acknowledgeBootSettings: () => {
+          acknowledgments += 1
+          return new Promise(() => undefined)
+        },
+      },
+    }) as never,
+    providerOptions
+  )
+  const calls = captureSend()
+
+  await service.send({
+    to: ["user@example.com"],
+    provider_data: { subject: "S", text: "t" },
+  } as never)
+  await service.send({
+    to: ["user@example.com"],
+    provider_data: { subject: "S", text: "t" },
+  } as never)
+
+  assert.equal(acknowledgments, 1)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0]?.body.from, "saved@example.com")
+})
+
+test("a failed acknowledgment is logged with its cause and never fails delivery", async () => {
+  const warnings: string[] = []
+  const service = new PostalNotificationService(
+    cradle({
+      logger: { ...logger, warn: (message: string) => void warnings.push(message) },
+      postalPlugin: {
+        bootSettings: bootSettings(),
+        acknowledgeBootSettings: async () => {
+          throw new Error("database unavailable")
+        },
+      },
+    }) as never,
+    providerOptions
+  )
+  const calls = captureSend()
+
+  await service.send({
+    to: ["user@example.com"],
+    provider_data: { subject: "S", text: "t" },
+  } as never)
+
+  assert.equal(calls.length, 1)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0]!, /restart acknowledgment failed and remains pending: database unavailable/)
+})
+
+test("a saved destination that differs from the provider base_url blocks the provider", () => {
+  assert.throws(
+    () =>
+      new PostalNotificationService(
+        cradle({
+          logger,
+          postalPlugin: {
+            bootSettings: bootSettings({ base_url: "https://other.example.com" }),
+            acknowledgeBootSettings: async () => true,
+          },
+        }) as never,
+        providerOptions
+      ),
+    /must match the operator-approved provider base_url/
+  )
+})
+
+test("unavailable boot settings block persisted provider configuration", () => {
+  assert.throws(
+    () =>
+      new PostalNotificationService(
+        cradle({ logger, postalPlugin: { bootSettings: { unavailable: true } } }) as never,
+        providerOptions
+      ),
+    /persisted settings are unavailable/
+  )
+})
+
+test("sandbox redirects to the saved test recipient the process booted with", async () => {
+  const infos: string[] = []
+  await withEnv(
+    { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: "env-qa@example.com" },
+    async () => {
+      const service = new PostalNotificationService(
+        cradle({
+          logger: { ...logger, info: (message: string) => void infos.push(message) },
+          postalPlugin: {
+            bootSettings: bootSettings(),
+            acknowledgeBootSettings: async () => true,
+          },
+        }) as never,
+        providerOptions
+      )
+      const calls = captureSend()
+
+      await service.send({
+        to: ["customer@example.com"],
+        provider_data: { subject: "S", text: "t" },
+      } as never)
+
+      assert.deepEqual(calls[0]?.body.to, ["saved-qa@example.com"])
+    }
+  )
+
+  // Counts only: neither the test recipient nor the customer is logged.
+  const sandboxLog = infos.find((message) => message.includes("sandbox"))
+  assert.match(sandboxLog ?? "", /redirected 1 recipient\(s\) to the test recipient/)
+  assert.doesNotMatch(sandboxLog ?? "", /@/)
+})
+
+test("sandbox falls back to POSTAL_TEST_TO when no test recipient is saved", async () => {
+  await withEnv(
+    { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: "env-qa@example.com" },
+    async () => {
+      const service = new PostalNotificationService(
+        cradle({
+          logger,
+          postalPlugin: {
+            bootSettings: bootSettings({ test_to: "" }),
+            acknowledgeBootSettings: async () => true,
+          },
+        }) as never,
+        providerOptions
+      )
+      const calls = captureSend()
+
+      await service.send({
+        to: ["customer@example.com"],
+        provider_data: { subject: "S", text: "t" },
+      } as never)
+
+      assert.deepEqual(calls[0]?.body.to, ["env-qa@example.com"])
+    }
+  )
+})
+
+test("sandbox fails closed on a malformed test recipient", async () => {
+  await withEnv(
+    { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: "qa@example.com, other@example.com" },
+    async () => {
+      const service = createService()
+      const calls = captureSend()
+
+      await assert.rejects(
+        service.send({
+          to: ["customer@example.com"],
+          provider_data: { subject: "S", text: "t" },
+        } as never),
+        /sandbox recipient must be one plain ASCII email address/
+      )
+      assert.equal(calls.length, 0)
+    }
+  )
 })

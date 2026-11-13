@@ -1,34 +1,33 @@
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
+import type { IEventBusModuleService } from "@medusajs/framework/types"
 import { resolvePostalModule } from "../../modules/postal/constants"
-import {
-  readPostalPluginOptions,
-  type PostalPluginOptionsReader,
-} from "../../modules/postal/options"
+import type PostalPluginModuleService from "../../modules/postal/service"
 import {
   recordPreparedPostalWebhookEvent,
   type PreparedPostalWebhook,
-  type PostalWebhookEventService,
+  type RecordedPostalWebhookEvent,
 } from "../../modules/postal/webhooks"
 
 type RecordPostalWebhookStepInput = PreparedPostalWebhook
 
-type PublicationService = PostalWebhookEventService & {
-  claimWebhookPublication?: (id: string) => Promise<string | null>
-  settleWebhookPublication?: (id: string, owner: string, success: boolean) => Promise<boolean>
-}
+type PublicationService = Pick<
+  PostalPluginModuleService,
+  "claimWebhookPublication" | "settleWebhookPublication"
+>
+
+type PublishableEvent = Omit<RecordedPostalWebhookEvent, "duplicate">
 
 export const publishPostalWebhookEvent = async (
   service: PublicationService,
-  event: NonNullable<Awaited<ReturnType<typeof recordPreparedPostalWebhookEvent>>>,
+  event: PublishableEvent,
   container: { resolve: (key: string) => unknown }
 ) => {
-  if (!service.claimWebhookPublication || !service.settleWebhookPublication) throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, "Postal durable webhook publication service is unavailable")
   const owner = await service.claimWebhookPublication(event.id)
   if (!owner) return
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const eventBus = container.resolve(Modules.EVENT_BUS) as { emit: (message: { name: string; data: unknown }) => Promise<void> }
+    const eventBus = container.resolve(Modules.EVENT_BUS) as Pick<IEventBusModuleService, "emit">
     await Promise.race([
       eventBus.emit({ name: `postal.${event.status}`, data: {
         id: event.id, event_type: event.event_type, status: event.status,
@@ -47,15 +46,13 @@ export const recordPostalWebhookEventStepHandler = async (
   payload: RecordPostalWebhookStepInput,
   { container }: { container: { resolve: (key: string) => unknown } }
 ) => {
-  const service = resolvePostalModule<
-    PostalWebhookEventService & PostalPluginOptionsReader
-  >(container)
-  const { ignore_engagement_webhooks } = await readPostalPluginOptions(service)
+  const service = resolvePostalModule(container)
+  const { ignore_engagement_webhooks } = await service.getPluginOptions()
   const event = await recordPreparedPostalWebhookEvent(service, payload, {
     ignoreEngagement: ignore_engagement_webhooks,
   })
 
-  if (event && service) await publishPostalWebhookEvent(service, event, container)
+  if (event) await publishPostalWebhookEvent(service, event, container)
 
   return new StepResponse(event)
 }

@@ -1,9 +1,11 @@
 import { model } from "@medusajs/framework/utils"
 
 // Persisted Postal delivery/webhook events. Maps to the existing
-// "postal_webhook_events" table (the model name is the table name).
-export const PostalWebhookEvent = model.define("postal_webhook_events", {
-  id: model.text().primaryKey(),
+// "postal_webhook_events" table (the model name is the table name). Medusa
+// generates the ids; rows recorded before ids were generated keep their
+// original `postal_webhook_*` ids.
+const PostalWebhookEvent = model.define("postal_webhook_events", {
+  id: model.id({ prefix: "pstlwh" }).primaryKey(),
   event_type: model.text(),
   status: model.text(),
   message_id: model.text().nullable(),
@@ -23,7 +25,7 @@ export const PostalWebhookEvent = model.define("postal_webhook_events", {
     name: "IDX_postal_webhook_replay_unique",
     on: ["replay_key"],
     unique: true,
-  }
+  },
 ])
 
 export default PostalWebhookEvent

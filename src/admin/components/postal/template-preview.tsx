@@ -7,7 +7,7 @@ import {
   getPostalTemplateOptions,
   getPostalTemplatePreview,
   type PostalTemplateName,
-} from "../../../providers/postal/templates";
+} from "../../../lib/postal-template-examples";
 
 type PostalTemplatePreviewProps = {
   template: PostalTemplateName;

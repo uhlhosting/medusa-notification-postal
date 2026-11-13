@@ -32,5 +32,5 @@ test("activity uses retention floor, deterministic pagination and explicit six-f
 })
 
 test("activity fails closed when module is unavailable", async () => {
-  await assert.rejects(GET({ scope: { resolve: () => undefined } } as never, {} as never), /unavailable/)
+  await assert.rejects(GET({ scope: { resolve: () => undefined } } as never, {} as never), /Postal module is not registered/)
 })

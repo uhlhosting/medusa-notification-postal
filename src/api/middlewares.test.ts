@@ -42,7 +42,9 @@ test("Postal webhook authentication rejects byte-length mismatches safely", () =
         {} as never,
         () => undefined
       ),
-    MedusaError
+    (error: MedusaError) =>
+      error instanceof MedusaError &&
+      error.type === MedusaError.Types.UNAUTHORIZED
   )
 })
 
@@ -56,7 +58,9 @@ test("Postal webhook authentication rejects missing configuration", () => {
         {} as never,
         () => undefined
       ),
-    MedusaError
+    (error: MedusaError) =>
+      error instanceof MedusaError &&
+      error.type === MedusaError.Types.UNAUTHORIZED
   )
 })
 
@@ -109,7 +113,7 @@ const assertRejected = (req: Record<string, unknown>) =>
     () => runMiddleware(req),
     (error: MedusaError) =>
       error instanceof MedusaError &&
-      error.type === MedusaError.Types.NOT_ALLOWED &&
+      error.type === MedusaError.Types.UNAUTHORIZED &&
       error.message === "Invalid Postal webhook signature"
   )
 

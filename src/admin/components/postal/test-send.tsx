@@ -22,7 +22,7 @@ import {
   getPostalTemplateExample,
   getPostalTemplateOptions,
   type PostalTemplateName,
-} from "../../../providers/postal/templates";
+} from "../../../lib/postal-template-examples";
 
 type TestForm = {
   // `undefined` means "use the saved default recipient".

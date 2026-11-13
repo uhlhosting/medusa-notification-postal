@@ -3,12 +3,8 @@ import {
   MedusaResponse,
 } from "@medusajs/framework/http"
 import { MedusaError } from "@medusajs/framework/utils"
-import { resolvePostalModule } from "../../../../modules/postal/constants"
 import { toAbsoluteOrigin } from "../../../../modules/postal/origin"
-import {
-  getPostalSettings,
-  type PostalSettingService,
-} from "../../../../modules/postal/settings"
+import { getPostalWebhookToken } from "../../../../modules/postal/settings"
 
 // The callback URL embeds the webhook token and is meant to be pasted into
 // Postal's dashboard, so its origin must come from trusted server
@@ -19,10 +15,9 @@ const getConfiguredBackendOrigin = () =>
   toAbsoluteOrigin(process.env.MEDUSA_BACKEND_URL) ||
   toAbsoluteOrigin(process.env.VITE_BACKEND_URL)
 
-export const GET = async (req: AuthenticatedMedusaRequest, res: MedusaResponse) => {
-  const service = resolvePostalModule<PostalSettingService>(req.scope)
-  const settings = await getPostalSettings(service)
-  const token = String(settings.webhook_token || "").trim()
+export const GET = async (_req: AuthenticatedMedusaRequest, res: MedusaResponse) => {
+  // The token is a secret sourced from the environment only (invariant 6).
+  const token = getPostalWebhookToken()
   const origin = getConfiguredBackendOrigin()
 
   if (!token) {

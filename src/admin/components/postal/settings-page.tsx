@@ -6,7 +6,7 @@ import {
   TwoColumnLayout,
 } from "../admin-ui";
 import { isPostalConfigured, usePostalSettings } from "../../lib/postal-queries";
-import type { PostalTemplateName } from "../../../providers/postal/templates";
+import type { PostalTemplateName } from "../../../lib/postal-template-examples";
 import { PostalSettingsCard } from "./settings-card";
 import { PostalTemplatePreview } from "./template-preview";
 import { PostalTemplateReference } from "./template-reference";

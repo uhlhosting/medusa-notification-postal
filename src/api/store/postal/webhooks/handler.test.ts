@@ -60,6 +60,6 @@ test("handlePostalWebhookPost surfaces missing webhook persistence", async () =>
       typeof error === "object" &&
       error !== null &&
       "message" in error &&
-      error.message === "Postal webhook persistence is unavailable"
+      error.message === "Postal module is not registered"
   )
 })

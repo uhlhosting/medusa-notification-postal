@@ -5,7 +5,7 @@ import {
   POSTAL_SETTINGS_ID,
   getEffectivePostalSettings,
   toPublicPostalSettings,
-  type PostalSettingRecord
+  type PostalSettingRow
 } from "../../../../modules/postal/settings"
 import { type PostalSettingsBody } from "./validators"
 
@@ -29,14 +29,14 @@ export async function GET(
     },
   })
 
-  const settings = getEffectivePostalSettings(settingsRows[0] as PostalSettingRecord | undefined)
+  const settings = getEffectivePostalSettings(settingsRows[0] as PostalSettingRow | undefined)
 
   res.json({
     ...toPublicPostalSettings(settings),
     // Set by a save, cleared by the boot loader once the process has restarted
     // and picked the saved values up. The admin UI shows a restart notice.
     pending_restart: Boolean(
-      (settingsRows[0] as PostalSettingRecord | undefined)?.pending_restart
+      (settingsRows[0] as PostalSettingRow | undefined)?.pending_restart
     ),
     diagnostics: {
       settings_source: "db_over_env",

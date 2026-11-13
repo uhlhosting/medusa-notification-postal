@@ -4,13 +4,13 @@ import {
   WorkflowResponse,
 } from "@medusajs/framework/workflows-sdk"
 import { recordPostalWebhookEventStep } from "./steps/record-postal-webhook"
-import type { PostalWebhookRecord, PreparedPostalWebhook } from "../modules/postal/webhooks"
+import type { PreparedPostalWebhook, RecordedPostalWebhookEvent } from "../modules/postal/webhooks"
 
 export type RecordPostalWebhookWorkflowInput = PreparedPostalWebhook
 
 export const recordPostalWebhookWorkflow: ReturnWorkflow<
   RecordPostalWebhookWorkflowInput,
-  PostalWebhookRecord | null,
+  RecordedPostalWebhookEvent | null,
   []
 > = createWorkflow(
   "record-postal-webhook",

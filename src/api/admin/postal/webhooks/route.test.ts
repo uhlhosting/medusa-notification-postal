@@ -1,81 +1,115 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { GET } from "./route"
+import { AdminGetPostalWebhookEventsParams } from "./validators"
 
-test("admin webhook route returns webhook events from the module service", async () => {
-  let lastConfig: any
+const createResponse = () => {
+  const response: { body?: any } = {}
+  return {
+    response,
+    res: {
+      json(payload: unknown) {
+        response.body = payload
+        return payload
+      },
+    } as any,
+  }
+}
+
+test("webhook activity query is strict, paginated and bounded", () => {
+  assert.deepEqual(AdminGetPostalWebhookEventsParams.parse({}), { limit: 25, offset: 0 })
+  assert.deepEqual(
+    AdminGetPostalWebhookEventsParams.parse({ limit: "100", offset: "50" }),
+    { limit: 100, offset: 50 }
+  )
+  for (const query of [{ limit: 0 }, { limit: 101 }, { offset: -1 }, { limit: 1.5 }, { fields: "recipient" }, { order: "recipient" }]) {
+    assert.equal(AdminGetPostalWebhookEventsParams.safeParse(query).success, false)
+  }
+})
+
+test("admin webhook route lists and counts redacted activity through the module service", async () => {
+  let filters: unknown
+  let config: any
   const service = {
-    listPostalWebhookEvents: async (_filter: any, config: any) => {
-      lastConfig = config
+    listAndCountPostalWebhookEvents: async (filter: unknown, options: unknown) => {
+      filters = filter
+      config = options
       return [
-        {
-          id: "postal_webhook_1",
-          event_type: "message.sent",
-          status: "sent",
-          message_id: "msg_1",
-          recipient: "recipient@example.com",
-          occurred_at: "2026-06-28T12:00:00.000Z",
-          created_at: "2026-06-28T12:01:00.000Z",
-          payload: {},
-        },
+        [
+          {
+            id: "pstlwh_1",
+            event_type: "message.sent",
+            status: "sent",
+            message_id: "1",
+            recipient: "recipient@example.com",
+            occurred_at: "2026-06-28T12:00:00.000Z",
+            created_at: "2026-06-28T12:01:00.000Z",
+            payload: { private: true },
+          },
+        ],
+        41,
       ]
     },
   }
+  const { res, response } = createResponse()
 
-  const req = {
-    scope: { resolve: () => service },
-    validatedQuery: { limit: 100 },
-  } as any
+  await GET(
+    {
+      scope: { resolve: () => service },
+      validatedQuery: { limit: 20, offset: 40 },
+    } as any,
+    res
+  )
 
-  const responseBody: any = {}
-  const res = {
-    status(code: number) {
-      responseBody.status = code
-      return {
-        json(payload: any) {
-          responseBody.payload = payload
-          return payload
-        },
-      }
-    },
-  } as any
-
-  await GET(req, res)
-
-  assert.equal(responseBody.status, 200)
-  // Limit is clamped to 100.
-  assert.equal(lastConfig?.take, 100)
-  assert.equal(responseBody.payload.events[0].id, "postal_webhook_1")
-  assert.equal(responseBody.payload.events[0].status, "sent")
-  assert.equal("recipient" in responseBody.payload.events[0], false)
-  assert.equal("payload" in responseBody.payload.events[0], false)
+  assert.deepEqual(filters, {})
+  assert.deepEqual(config, {
+    select: ["id", "event_type", "status", "message_id", "occurred_at", "created_at"],
+    skip: 40,
+    take: 20,
+    order: { created_at: "DESC", id: "DESC" },
+  })
+  assert.deepEqual(response.body, {
+    events: [
+      {
+        id: "pstlwh_1",
+        event_type: "message.sent",
+        status: "sent",
+        message_id: "1",
+        occurred_at: "2026-06-28T12:00:00.000Z",
+        created_at: "2026-06-28T12:01:00.000Z",
+      },
+    ],
+    count: 41,
+    limit: 20,
+    offset: 40,
+  })
 })
 
-test("admin webhook route returns an empty list when the module is unavailable", async () => {
-  const req = {
-    scope: {
-      resolve: () => {
-        throw new Error("module not registered")
-      },
+test("admin webhook route surfaces a missing module instead of an empty list", async () => {
+  const { res } = createResponse()
+
+  await assert.rejects(
+    GET(
+      { scope: { resolve: () => undefined }, validatedQuery: { limit: 25, offset: 0 } } as any,
+      res
+    ),
+    /Postal module is not registered/
+  )
+})
+
+test("admin webhook route lets database errors reach the error handler", async () => {
+  const { res } = createResponse()
+  const service = {
+    listAndCountPostalWebhookEvents: async () => {
+      throw new Error("database unavailable")
     },
-    validatedQuery: { limit: 25 },
-  } as any
+  }
 
-  const responseBody: any = {}
-  const res = {
-    status(code: number) {
-      responseBody.status = code
-      return {
-        json(payload: any) {
-          responseBody.payload = payload
-          return payload
-        },
-      }
-    },
-  } as any
-
-  await GET(req, res)
-
-  assert.equal(responseBody.status, 200)
-  assert.deepEqual(responseBody.payload.events, [])
+  await assert.rejects(
+    GET(
+      { scope: { resolve: () => service }, validatedQuery: { limit: 25, offset: 0 } } as any,
+      res
+    ),
+    /database unavailable/
+  )
 })

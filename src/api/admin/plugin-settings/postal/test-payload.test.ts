@@ -92,3 +92,18 @@ test("buildPostalAdminTestProviderData trims list inputs and falls back to templ
   assert.deepEqual(providerData.cc, "copy@example.com")
   assert.deepEqual(providerData.bcc, ["audit@example.com"])
 })
+
+test("buildPostalAdminTestProviderData always sends complete content, even for an unknown template name", () => {
+  const providerData = buildPostalAdminTestProviderData(
+    { from: "no-reply@example.com", test_to: "admin@example.com", auth_type: "smtp-api" },
+    { template: "custom-operator-template" },
+    "admin_456"
+  )
+
+  // The name stays the Postal tag; the content is the admin test message,
+  // because the provider never substitutes content of its own.
+  assert.equal(providerData.template, "custom-operator-template")
+  assert.equal(providerData.subject, "Postal test from Medusa Admin")
+  assert.ok(providerData.text)
+  assert.ok(providerData.html)
+})

@@ -47,13 +47,13 @@ The provider options above are typically wired from environment variables. The p
 | Variable | Secret | Purpose |
 | --- | --- | --- |
 | `POSTAL_AUTH_TYPE` | no | Auth mode; only `smtp-api` is supported (default `smtp-api`). |
-| `POSTAL_FROM` | no | Default sender address (`from` option). |
+| `POSTAL_FROM` | no | Default sender address (`from` option): one plain address such as `shop@example.com`, without a display name (use `provider_data.from_name` for that). |
 | `POSTAL_BASE_URL` | no | Postal base URL (`base_url` option). Must be `http`/`https`. Internal self-hosted DNS names are supported; `localhost` and literal private, loopback or link-local IP addresses are rejected before a request. Credentials/query/fragment and redirects are forbidden; restrict configuration access and egress. |
 | `POSTAL_API_KEY` | **yes** | Postal server API key (`api_key` option). |
 | `POSTAL_WEBHOOK_TOKEN` | **yes** | Shared secret in the tokenized webhook path. Required for webhooks and not generated: until it is set the webhook route rejects every call and the admin shows no callback URL. |
 | `POSTAL_WEBHOOK_PUBLIC_KEY` | no | Postal's RSA public key (PEM, JWK, or the single-key JWKS from `/.well-known/jwks.json`). When set, webhooks must also carry a valid Postal signature. |
 | `POSTAL_REQUEST_TIMEOUT_MS` | no | Outbound Postal HTTP timeout in ms (default `10000`, clamped to 1000-60000). The `request_timeout_ms` provider option wins when set. The deadline includes body consumption and responses are capped at 1 MiB. |
-| `POSTAL_TEST_TO` | no | Recipient for admin test sends, and the address sandbox mode redirects to. |
+| `POSTAL_TEST_TO` | no | Recipient for admin test sends, and the address sandbox mode redirects to when no test recipient is saved in the admin. |
 | `POSTAL_SANDBOX` | no | `true` redirects every recipient to `POSTAL_TEST_TO` (see [Sandbox mode](#sandbox-mode)). Off unless set. |
 | `MEDUSA_BACKEND_URL` | no | Origin for the absolute webhook callback URL shown in the admin (`VITE_BACKEND_URL` is the fallback). Request `Origin`/`Host`/`X-Forwarded-*` headers are never used for it. |
 
@@ -63,7 +63,7 @@ Keep the secret variables out of logs and client-visible surfaces; the admin set
 
 ### Sandbox mode
 
-A staging or preview deployment sends the same mail a production one does — order confirmations, quotes, contact enquiries — to the same real customers. Set `POSTAL_SANDBOX=true` there and every recipient is replaced by `POSTAL_TEST_TO` instead:
+A staging or preview deployment sends the same mail a production one does — order confirmations, quotes, contact enquiries — to the same real customers. Set `POSTAL_SANDBOX=true` there and every recipient is replaced by the test recipient instead: the one saved in the admin settings when the process started, otherwise `POSTAL_TEST_TO`.
 
 - `to`, `cc` and `bcc` all collapse to the single sandbox address, so nobody else is written to.
 - The original addresses are preserved in `X-Postal-Sandbox-To`, `-Cc` and `-Bcc`, alongside `X-Postal-Sandbox: true`. These are applied after the caller's own headers, so a notification cannot forge or overwrite them.
@@ -74,11 +74,11 @@ The switch is explicit and off by default, for two reasons:
 - **`NODE_ENV` cannot stand in for it.** A typical Medusa container image sets `NODE_ENV=production` in its runtime stage, so staging, preview and production are all "production" to the running process and the value carries no signal.
 - **Neither can the presence of `POSTAL_TEST_TO`.** Production sets that too — it is the recipient of the admin's *send test email* button — so defaulting to on would turn one forgotten variable in production into every customer's order confirmation landing in an internal test inbox. Silently swallowing real mail is a worse failure than the one sandbox mode prevents, so it fails closed.
 
-If sandbox mode is on but `POSTAL_TEST_TO` is empty, the provider logs the misconfiguration once and sends as addressed; refusing would leave the environment unable to send anything at all.
+If sandbox mode is on but no test recipient is configured, the provider logs the misconfiguration once and sends as addressed; refusing would leave the environment unable to send anything at all. A test recipient that is set but is not one plain address (a list, a display name) fails every send instead, because the operator asked for a sandbox and mail must not fall through to real people. Sandbox log lines carry recipient counts only, never addresses.
 
 ### Settings persistence
 
-Non-secret settings edited in the admin (`from`, `base_url`, `test_to`) persist in the `postal_setting` table via the plugin module — run `medusa db:migrate` after installing. Secrets (`POSTAL_API_KEY`, `POSTAL_WEBHOOK_TOKEN`) are sourced from the environment/provider options only, are read-only in the admin UI, and are never written to disk. Changes that affect the constructed provider take effect after a backend restart. Configure Notification `dependencies: ["postalPlugin"]` as below. The module captures an immutable boot snapshot and applies the saved sender only when the saved destination exactly matches the operator-approved provider URL. Changing destinations requires updating host configuration and restarting; a mismatch blocks the provider before any request and retains the pending flag. The first provider send acknowledges only the exact saved revision applied, so later admin edits remain pending until another restart. No global environment variables are changed. Using the provider alone without the Postal plugin is an environment/options-only configuration and has no persisted settings contract. Clearing a field in the admin removes its saved override, so after the restart the value comes from the matching environment variable again; until then the admin shows a restart notice.
+Non-secret settings edited in the admin (`from`, `base_url`, `test_to`) persist in the `postal_setting` table via the plugin module — run `medusa db:migrate` after installing. Secrets (`POSTAL_API_KEY`, `POSTAL_WEBHOOK_TOKEN`) are sourced from the environment/provider options only, are read-only in the admin UI, and are never written to disk. Changes that affect the constructed provider take effect after a backend restart. Configure Notification `dependencies: ["postalPlugin"]` as below. The module captures an immutable boot snapshot and the provider applies the saved sender and test recipient only when the saved destination exactly matches the operator-approved provider URL. Changing destinations requires updating host configuration and restarting; a mismatch blocks the provider before any request and retains the pending flag. Every save is a new settings revision. Once constructed with the snapshot, the provider acknowledges that exact revision in the background, so the restart notice clears without waiting for mail and a failed acknowledgment never fails a send; edits saved after the process started remain pending until another restart. The plugin never writes the environment into the settings row and never changes environment variables, so a field with no saved value always follows its variable. Without `dependencies: ["postalPlugin"]` the provider runs on its options and the environment alone and has no persisted settings contract. Clearing a field in the admin removes its saved override, so after the restart the value comes from the matching environment variable again; until then the admin shows a restart notice.
 
 ## Usage
 
@@ -227,17 +227,19 @@ When the key is set, the plugin verifies the signature over the exact raw reques
 
 - `X-Postal-Signature-256` (RSA SHA256, Postal ≥ 3.2) is checked whenever present. A failed SHA256 check is never retried with SHA1.
 - `X-Postal-Signature` (RSA SHA1, legacy Postal 2.x) is used only when the SHA256 header is absent.
-- Requests with a missing or invalid signature are rejected with `400`. An unparseable key fails closed: every token-authenticated webhook gets a `500` and the backend log says why.
+- Requests with a missing or invalid signature are rejected with `401`, as are requests with a wrong token. An unparseable key fails closed: every token-authenticated webhook gets a `500` and the backend log says why.
 
 Leave the variable unset to rely on the URL token alone.
 
 ### Template registry and metadata passthrough
 
-The plugin includes a built-in template registry for common notification flows:
+Every notification must supply its own content: a `subject` plus an `html` or `text` body, in the core `content` field or in `provider_data`. A missing text part is derived from the HTML, and text-only content is wrapped in minimal, unbranded HTML. A notification without that content is rejected; the provider never substitutes example content, so a template name alone never mails a placeholder to a customer. Transport fields (`from`, `cc`, `bcc`, `headers`, …) are read from `provider_data` only. The notification's `data` holds template variables that Medusa stores and shows to Admin users, so it never steers the sender, recipients or headers.
+
+The template name is a label: it becomes the Postal tag (`uhlhosting.medusa-notification-postal:<template>`) that attributes delivery callbacks. The plugin ships example content for common notification flows, used by the admin preview and test-send panel:
 
 | Template | Purpose | Typical Medusa event | Notes |
 | --- | --- | --- | --- |
-| `default` | Generic fallback preview | Any custom template name | Used when no registry match exists and content is incomplete. |
+| `default` | Untemplated notifications | Any notification without a template name | The tag used when no template name is given; content always comes from the caller. |
 | `postal-test` | Provider transport validation | `postal.example.test` | Used for operator sends and transport checks. |
 | `postal-admin-test` | Admin settings validation | `admin.postal.test` | Used by the admin test-send form. |
 | `order-placed` | Customer order confirmation | `order.placed` | Shared transactional order mail. |
@@ -248,7 +250,7 @@ The plugin includes a built-in template registry for common notification flows:
 | `abandoned-cart` | Cart recovery | `cart.abandoned` | Shared recovery reminder template. |
 | `restock-available` | Back-in-stock alert | `restock.available` | Shared inventory alert template. |
 
-If a template key is not in the registry, Postal still uses the provided template string and falls back to the passed content. You can also pass extra tracing data through `provider_data.metadata` and `provider_data.custom_args`:
+Any other template name works the same way: it is used as the tag, with the content you pass. You can also pass extra tracing data through `provider_data.metadata` and `provider_data.custom_args`:
 
 ```ts
 provider_data: {
@@ -270,7 +272,7 @@ provider_data: {
 
 `custom_args` are normalized into safe email headers for transport-level traceability. `metadata` stays available in Medusa-side notification data and logs.
 
-The admin Postal settings page uses the same registry for test-send template selection, so the built-in examples stay aligned across the backend and admin UI.
+The admin Postal settings page uses these examples for test-send template selection; a test send always carries a complete subject, text and HTML, the operator's own or the selected example's.
 The selected template also shows a preview of its subject, text, and HTML in the admin test-send panel.
 That panel also includes a full example payload with recipient, sender identity, workflow metadata, and sample custom args for the selected template.
 The same panel now lets you load the example values into the test form with one click, edit the message subject/text/HTML/custom args/metadata, or copy the example JSON directly.
@@ -323,3 +325,17 @@ const { result } = await sendPostalEmailWorkflow(req.scope).run({
 ## Production migration
 
 Medusa 2.22.6/UI 4.2.13 and the callback replay/publication migration are required. See [migration and deployment gates](docs/production-readiness-migration.md) before upgrading server/worker processes.
+
+### Upgrade notes: native module, provider and job behaviour
+
+Run `medusa db:migrate` before starting the upgraded server. It adds `postal_setting.revision` and the soft-delete indexes the data models declare, and repairs settings rows that earlier versions seeded from the environment: every stored `from`, `base_url` or `test_to` value that still equals `POSTAL_FROM`, `POSTAL_BASE_URL` or `POSTAL_TEST_TO` at migration time is cleared, so the variable governs it again. The effective configuration does not change; values saved in the admin that differ from the environment are kept.
+
+These changes affect callers:
+
+- **Content is required.** A notification without a subject and an `html` or `text` body is rejected (`invalid_data`) instead of being sent with the built-in example content. Callers that sent by template name alone must now pass the content.
+- **`data` is not transport input.** Content and transport fields previously read from `notification.data` when `provider_data` was absent must move to `provider_data` (or `content`).
+- **The `from` provider option is one plain address.** A display name in `from` fails provider validation at boot; use `provider_data.from_name`.
+- **Authentication failures are `401`.** A wrong webhook token or signature, and a denied `/dashboard/postal/activity` capability, now answer `401` instead of `400`.
+- **Postal accepted without an id.** When Postal accepts a message but returns no message id, the notification is recorded without an `external_id` instead of an empty one.
+- **`GET /admin/postal/webhooks` is paginated.** It accepts `limit` (1–100, default 25) and `offset`, rejects other parameters, and returns `{ events, count, limit, offset }`. A missing module or a database error is an error response, not an empty list.
+- **Delivery event ids** for new callbacks are generated by Medusa (`pstlwh_…`); existing rows keep their ids.

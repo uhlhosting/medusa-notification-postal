@@ -13,25 +13,22 @@ const engagementPayload = {
   },
 }
 
-const makeWebhookContainer = (ignoreEngagement: boolean | undefined) => {
+const makeWebhookContainer = (ignoreEngagement: boolean) => {
   const created: unknown[] = []
   const emitted: Array<{ name: string }> = []
   const service = {
-    createPostalWebhookEvents: async (data: unknown) => {
+    createPostalWebhookEvents: async (data: Record<string, unknown>) => {
       created.push(data)
+      return { id: "pstlwh_1", ...data }
     },
     listPostalWebhookEvents: async () => [],
     claimWebhookPublication: async () => "isolated-owner",
     settleWebhookPublication: async () => true,
-    ...(ignoreEngagement === undefined
-      ? {}
-      : {
-          getPluginOptions: () => ({
-            notification_retention_days: { days: null, invalid: false },
-            webhook_event_retention_days: { days: null, invalid: false },
-            ignore_engagement_webhooks: ignoreEngagement,
-          }),
-        }),
+    getPluginOptions: async () => ({
+      notification_retention_days: { days: null, invalid: false },
+      webhook_event_retention_days: { days: null, invalid: false },
+      ignore_engagement_webhooks: ignoreEngagement,
+    }),
   }
   const container = {
     resolve: (key: string) => {
@@ -65,20 +62,20 @@ test("recordPostalWebhookEventStep neither stores nor emits engagement callbacks
   assert.equal(emitted.length, 0)
 })
 
-test("recordPostalWebhookEventStep records engagement callbacks when the option is off or the service predates it", async () => {
-  for (const ignore of [false, undefined]) {
-    const { container, created, emitted } = makeWebhookContainer(ignore)
+test("recordPostalWebhookEventStep records engagement callbacks when the option is off", async () => {
+  const { container, created, emitted } = makeWebhookContainer(false)
 
-    const { output: result } = await recordPostalWebhookEventStepHandler(
-      preparePostalWebhook(engagementPayload),
-      { container }
-    )
+  const { output: result } = await recordPostalWebhookEventStepHandler(
+    preparePostalWebhook(engagementPayload),
+    { container }
+  )
 
-    assert.equal(result?.status, "clicked")
-    assert.equal(created.length, 1)
-    assert.deepEqual(
-      emitted.map((message) => message.name),
-      ["postal.clicked"]
-    )
-  }
+  assert.equal(result?.status, "clicked")
+  // The published id is the one the data model generated for the row.
+  assert.equal(result?.id, "pstlwh_1")
+  assert.equal(created.length, 1)
+  assert.deepEqual(
+    emitted.map((message) => message.name),
+    ["postal.clicked"]
+  )
 })

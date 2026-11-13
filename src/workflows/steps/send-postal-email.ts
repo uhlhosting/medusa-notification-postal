@@ -80,7 +80,9 @@ export const buildPostalNotificationInput = (
       html: input.provider_data.html,
       text: input.provider_data.text,
     },
-    data: providerData,
+    // Transport input travels in provider_data only. `data` is the template
+    // variable payload Medusa stores and shows in the Admin, so the provider
+    // never reads it (invariant 2).
     provider_data: providerData,
   } satisfies CreateNotificationDTO
 }

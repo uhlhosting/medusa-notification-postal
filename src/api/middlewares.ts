@@ -7,7 +7,6 @@ import {
   MedusaResponse,
   MedusaNextFunction
 } from "@medusajs/framework/http"
-import { z } from "@medusajs/framework/zod"
 import { MedusaError } from "@medusajs/framework/utils"
 import { timingSafeEqual } from "node:crypto"
 
@@ -15,6 +14,7 @@ import { postalSettingsSchema } from "./admin/plugin-settings/postal/validators"
 import { postalSendTestSchema } from "./admin/postal/send-test/validators"
 import { postalWebhookSchema } from "./postal/webhooks/[token]/validators"
 import { postalActivityQuerySchema } from "./dashboard/postal/activity/validators"
+import { AdminGetPostalWebhookEventsParams } from "./admin/postal/webhooks/validators"
 import { authenticateDashboardPostalActivity, POSTAL_ACTIVITY_MATCHER } from "../lib/dashboard-postal-capability"
 import {
   hasValidPostalSignature,
@@ -22,11 +22,6 @@ import {
   POSTAL_SIGNATURE_HEADER,
   resolvePostalWebhookPublicKey,
 } from "../modules/postal/webhook-signature"
-
-export const postalWebhookListSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(25),
-})
-export type PostalWebhookListQuery = z.infer<typeof postalWebhookListSchema>
 
 const normalizeToken = (value: unknown) =>
   typeof value === "string" ? value.trim() : ""
@@ -41,7 +36,7 @@ export const authenticatePostalWebhook = (
 
   if (!providedToken || !expectedToken) {
     throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
+      MedusaError.Types.UNAUTHORIZED,
       "Invalid Postal webhook token"
     )
   }
@@ -55,7 +50,7 @@ export const authenticatePostalWebhook = (
     !timingSafeEqual(providedBuffer, expectedBuffer)
   ) {
     throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
+      MedusaError.Types.UNAUTHORIZED,
       "Invalid Postal webhook token"
     )
   }
@@ -99,7 +94,7 @@ export const verifyPostalWebhookSignature = (
     )
   ) {
     throw new MedusaError(
-      MedusaError.Types.NOT_ALLOWED,
+      MedusaError.Types.UNAUTHORIZED,
       "Invalid Postal webhook signature"
     )
   }
@@ -138,7 +133,7 @@ export default defineMiddlewares({
       method: "GET",
       middlewares: [
         authenticateAdmin(),
-        validateAndTransformQuery(postalWebhookListSchema, {}),
+        validateAndTransformQuery(AdminGetPostalWebhookEventsParams, {}),
       ],
     },
     {

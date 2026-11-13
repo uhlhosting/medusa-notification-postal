@@ -1,95 +1,117 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { MedusaError } from "@medusajs/framework/utils"
 import {
-  getPostalTemplateExample,
   normalizePostalCustomArgs,
-  getPostalTemplateOptions,
-  getPostalTemplatePreview,
   resolvePostalTemplate,
   resolvePostalSender,
+  stripHtml,
 } from "./templates"
 
-test("resolvePostalTemplate applies registry defaults", () => {
-  const resolved = resolvePostalTemplate("postal-admin-test")
+const rejectsIncompleteContent = (error: unknown) =>
+  error instanceof MedusaError &&
+  error.type === MedusaError.Types.INVALID_DATA &&
+  /requires a subject and an html or text body/.test(error.message)
 
-  assert.equal(resolved.template_name, "postal-admin-test")
-  assert.equal(resolved.subject, "Postal test from Medusa Admin")
-  assert.match(resolved.html, /Medusa Admin settings/)
-  assert.equal(resolved.text, "Postal provider test message from Medusa Admin settings.")
+test("resolvePostalTemplate never substitutes example content for a missing body", () => {
+  // A known template name with no content used to send its demo stub, with
+  // example.com links, to the real recipient.
+  for (const template of ["password-reset", "order-placed", "admin-invite", "default", undefined]) {
+    assert.throws(() => resolvePostalTemplate(template, {}), rejectsIncompleteContent)
+  }
 })
 
-test("resolvePostalTemplate provides rich html for built-in text templates", () => {
-  const defaultTemplate = resolvePostalTemplate("default")
-  const postalTestTemplate = resolvePostalTemplate("postal-test")
-
-  assert.match(defaultTemplate.html, /Postal Notification/)
-  assert.match(defaultTemplate.html, /generic Postal notification preview/)
-  assert.match(postalTestTemplate.html, /Postal test send/)
-  assert.match(postalTestTemplate.html, /Postal test message from Medusa/)
+test("resolvePostalTemplate requires a subject", () => {
+  assert.throws(
+    () => resolvePostalTemplate("order-placed", { html: "<p>Thanks</p>" }),
+    rejectsIncompleteContent
+  )
+  assert.throws(
+    () => resolvePostalTemplate("order-placed", { subject: "   ", text: "Thanks" }),
+    rejectsIncompleteContent
+  )
 })
 
-test("resolvePostalTemplate preserves custom template names", () => {
-  const resolved = resolvePostalTemplate("custom-template", {
+test("resolvePostalTemplate requires an html or text body", () => {
+  assert.throws(
+    () => resolvePostalTemplate("order-placed", { subject: "Order confirmation", html: " ", text: "" }),
+    rejectsIncompleteContent
+  )
+})
+
+test("resolvePostalTemplate keeps the template name as a label", () => {
+  const resolved = resolvePostalTemplate(" custom-template ", {
     subject: "Custom subject",
+    text: "Body",
   })
 
   assert.equal(resolved.template_name, "custom-template")
-  assert.equal(resolved.subject, "Custom subject")
-  assert.match(resolved.html, /Notification/)
-  assert.match(resolved.text, /generic Postal notification preview/)
 })
 
-test("resolvePostalTemplate falls back to default subject and rich html", () => {
-  const resolved = resolvePostalTemplate("  ")
+test("resolvePostalTemplate labels an untemplated notification as default", () => {
+  for (const template of [undefined, null, "  "]) {
+    const resolved = resolvePostalTemplate(template, {
+      subject: "Subject",
+      text: "Direct plain body",
+    })
 
-  assert.equal(resolved.template_name, "default")
-  assert.equal(resolved.subject, "Notification")
-  assert.match(resolved.html, /Postal Notification/)
-  assert.match(resolved.text, /generic Postal notification preview/)
-})
-
-test("resolvePostalTemplate handles an undefined template name", () => {
-  const resolved = resolvePostalTemplate(undefined, {
-    text: "Direct plain body",
-  })
-
-  assert.equal(resolved.template_name, "default")
-  assert.equal(resolved.subject, "Notification")
-  assert.equal(resolved.text, "Direct plain body")
-  assert.match(resolved.html, /Direct plain body/)
-})
-
-test("resolvePostalTemplate strips html and rehydrates missing body text", () => {
-  const resolved = resolvePostalTemplate("custom-template", {
-    subject: "Custom subject",
-    html: "<p>Hello <strong>world</strong> &amp; team</p>",
-  })
-
-  assert.equal(resolved.text, "Hello world & team")
-  assert.equal(resolved.subject, "Custom subject")
+    assert.equal(resolved.template_name, "default")
+    assert.equal(resolved.subject, "Subject")
+    assert.equal(resolved.text, "Direct plain body")
+  }
 })
 
 test("resolvePostalTemplate derives text from html when text is missing", () => {
   const resolved = resolvePostalTemplate("custom-template", {
     subject: "Custom subject",
-    html: "<p>Hello <strong>world</strong></p>",
+    html: "<p>Hello <strong>world</strong> &amp; team</p>",
   })
 
   assert.equal(resolved.subject, "Custom subject")
-  assert.equal(resolved.html, "<p>Hello <strong>world</strong></p>")
-  assert.equal(resolved.text, "Hello world")
+  assert.equal(resolved.html, "<p>Hello <strong>world</strong> &amp; team</p>")
+  assert.equal(resolved.text, "Hello world & team")
 })
 
-test("resolvePostalTemplate derives html from text when html is missing", () => {
+test("resolvePostalTemplate wraps text-only content in minimal escaped html", () => {
   const resolved = resolvePostalTemplate("custom-template", {
-    subject: "Custom subject",
-    text: "Plain text body",
+    subject: "Status <update>",
+    text: "First line\nsecond line\n\n<b>not bold</b> & done",
   })
 
-  assert.equal(resolved.subject, "Custom subject")
-  assert.equal(resolved.text, "Plain text body")
-  assert.match(resolved.html, /Custom subject/)
-  assert.match(resolved.html, /Plain text body/)
+  assert.equal(resolved.text, "First line\nsecond line\n\n<b>not bold</b> & done")
+  assert.match(resolved.html, /<title>Status &lt;update&gt;<\/title>/)
+  assert.match(resolved.html, /<p>First line<br>second line<\/p>/)
+  assert.match(resolved.html, /<p>&lt;b&gt;not bold&lt;\/b&gt; &amp; done<\/p>/)
+  // No branding or boilerplate of its own.
+  assert.doesNotMatch(resolved.html, /Postal Notification|automatically generated/)
+})
+
+test("resolvePostalTemplate keeps caller html and text as given", () => {
+  const resolved = resolvePostalTemplate("order-placed", {
+    subject: "Order confirmation",
+    html: "<p>Thanks</p>",
+    text: "Thanks, in plain text",
+  })
+
+  assert.equal(resolved.html, "<p>Thanks</p>")
+  assert.equal(resolved.text, "Thanks, in plain text")
+})
+
+test("stripHtml drops tags, style and script content and decodes common entities", () => {
+  assert.equal(stripHtml("<p>Hello <strong>world</strong></p>"), "Hello world")
+  assert.equal(
+    stripHtml("<style>p { color: red }</style><p>Hi&nbsp;&lt;there&gt;</p><SCRIPT>alert(1)</SCRIPT> &quot;ok&quot; &#39;x&#39;"),
+    "Hi <there> \"ok\" 'x'"
+  )
+  assert.equal(stripHtml("<styles>kept</styles>"), "kept")
+  assert.equal(stripHtml("text < unterminated"), "text")
+})
+
+test("stripHtml stays linear on '<'-heavy input", () => {
+  const started = Date.now()
+  stripHtml("<".repeat(200_000) + "a".repeat(10))
+  stripHtml("<style".repeat(50_000))
+  assert.ok(Date.now() - started < 2000)
 })
 
 test("normalizePostalCustomArgs converts safe keys to headers", () => {
@@ -124,142 +146,4 @@ test("resolvePostalSender uses fallback from and omits empty reply-to", () => {
 
   assert.equal(resolved.from, "fallback@example.com")
   assert.equal(resolved.reply_to, undefined)
-})
-
-test("getPostalTemplateOptions returns the built-in examples in order", () => {
-  const options = getPostalTemplateOptions()
-
-  assert.equal(options[0]?.value, "postal-admin-test")
-  assert.equal(options[0]?.description, "Postal test from Medusa Admin")
-  assert.equal(options.some((option) => option.value === "password-reset"), true)
-  assert.equal(options.some((option) => option.value === "admin-invite"), true)
-  assert.equal(options.some((option) => option.value === "email-verification"), true)
-  assert.equal(options.some((option) => option.value === "abandoned-cart"), true)
-  assert.equal(options.some((option) => option.value === "restock-available"), true)
-})
-
-test("getPostalTemplatePreview returns the template content", () => {
-  const preview = getPostalTemplatePreview("order-placed")
-
-  assert.equal(preview.value, "order-placed")
-  assert.equal(preview.subject, "Order confirmation")
-  assert.match(preview.html, /Thanks for your order/)
-  assert.match(preview.text, /We have received your order/)
-})
-
-test("getPostalTemplateExample returns example payload data", () => {
-  const example = getPostalTemplateExample("order-placed")
-
-  assert.equal(example.to, "recipient@example.com")
-  assert.equal(example.from, "orders@example.com")
-  assert.deepEqual(example.cc, [])
-  assert.deepEqual(example.bcc, [])
-  assert.equal(example.headers["X-Order-Id"], "ord_123")
-  assert.equal(example.workflow_event, "order.placed")
-  assert.equal(example.custom_args.order_id, "ord_123")
-  assert.equal(example.metadata.store, "main")
-})
-
-test("getPostalTemplatePreview returns the template content for new templates", () => {
-  const cartPreview = getPostalTemplatePreview("abandoned-cart")
-  assert.equal(cartPreview.value, "abandoned-cart")
-  assert.equal(cartPreview.subject, "You left items in your cart")
-  assert.match(cartPreview.html, /We saved the items you added to your cart/)
-
-  const restockPreview = getPostalTemplatePreview("restock-available")
-  assert.equal(restockPreview.value, "restock-available")
-  assert.equal(restockPreview.subject, "Product is back in stock")
-  assert.match(restockPreview.html, /available again/)
-})
-
-test("getPostalTemplatePreview returns the password reset content", () => {
-  const preview = getPostalTemplatePreview("password-reset")
-
-  assert.equal(preview.value, "password-reset")
-  assert.equal(preview.subject, "Reset your password")
-  assert.match(preview.html, /We received a request to reset the password/)
-  assert.match(preview.text, /We received a request to reset the password/)
-})
-
-test("getPostalTemplatePreview returns the Admin invitation content", () => {
-  const preview = getPostalTemplatePreview("admin-invite")
-
-  assert.equal(preview.value, "admin-invite")
-  assert.equal(preview.subject, "You have been invited to Medusa Admin")
-  assert.match(preview.html, /Accept your Admin invitation/)
-  assert.match(preview.text, /invited to administer this Medusa environment/)
-})
-
-test("getPostalTemplateExample returns a redaction-safe Admin invitation example", () => {
-  const example = getPostalTemplateExample("admin-invite")
-
-  assert.equal(example.workflow_event, "invite.created")
-  assert.equal(example.custom_args.invite_id, "invite_123")
-  assert.equal(example.metadata.audience, "admin")
-  assert.equal("invite_token" in example.custom_args, false)
-})
-
-test("getPostalTemplatePreview returns the email verification content", () => {
-  const preview = getPostalTemplatePreview("email-verification")
-
-  assert.equal(preview.value, "email-verification")
-  assert.equal(preview.subject, "Verify your email address")
-  assert.match(preview.html, /Verify your email address/)
-  assert.match(preview.text, /verify your email address/)
-})
-
-test("getPostalTemplateExample returns the email verification example payload", () => {
-  const example = getPostalTemplateExample("email-verification")
-
-  assert.equal(example.to, "recipient@example.com")
-  assert.equal(example.from, "security@example.com")
-  assert.equal(example.reply_to, "support@example.com")
-  assert.equal(example.headers["X-Verification-Flow"], "email-verification")
-  assert.equal(example.custom_args.verification_token, "token_456")
-  assert.equal(example.metadata.store, "main")
-})
-
-test("getPostalTemplatePreview keeps registry metadata for recovery templates", () => {
-  const preview = getPostalTemplatePreview("abandoned-cart")
-
-  assert.equal(preview.label, "Abandoned Cart")
-  assert.equal(preview.description, "You left items in your cart")
-  assert.match(preview.html, /Cart Recovery/)
-})
-
-test("getPostalTemplateExample carries workflow metadata and headers", () => {
-  const example = getPostalTemplateExample("restock-available")
-
-  assert.equal(example.workflow_event, "restock.available")
-  assert.equal(example.workflow_run_id, "wf_example_restock_available")
-  assert.equal(example.headers["X-Trace-Id"], undefined)
-  assert.deepEqual(example.cc, [])
-  assert.deepEqual(example.bcc, [])
-  assert.equal(example.metadata.store, "main")
-})
-
-test("getPostalTemplateExample covers all built-in templates", () => {
-  const templateNames = [
-    "default",
-    "postal-test",
-    "postal-admin-test",
-    "order-placed",
-    "admin-invite",
-    "password-reset",
-    "email-verification",
-    "welcome",
-    "abandoned-cart",
-    "restock-available",
-  ] as const
-
-  for (const template of templateNames) {
-    const example = getPostalTemplateExample(template)
-    assert.equal(example.value, template)
-    assert.equal(typeof example.workflow_event, "string")
-    assert.equal(typeof example.workflow_run_id, "string")
-    assert.equal(typeof example.to, "string")
-    assert.equal(typeof example.from, "string")
-    assert.equal(typeof example.from_name, "string")
-    assert.equal(typeof example.reply_to, "string")
-  }
 })

@@ -1,7 +1,8 @@
 import {
   getPostalTemplateExample,
+  isPostalTemplateName,
   type PostalTemplateName,
-} from "../providers/postal/templates"
+} from "../lib/postal-template-examples"
 
 export type PostalAdminTestBody = {
   to?: string | string[]
@@ -62,7 +63,12 @@ export const buildPostalAdminTestProviderData = (
   runId: string
 ): PostalAdminTestProviderData => {
   const templateName = normalizeString(body.template) || "postal-admin-test"
-  const example = getPostalTemplateExample(templateName as PostalTemplateName)
+  // The provider never substitutes content, so a test send always carries a
+  // complete subject, text and HTML: the operator's own, or the example for
+  // the selected template (the admin test message for an unknown name).
+  const example = getPostalTemplateExample(
+    isPostalTemplateName(templateName) ? templateName : "postal-admin-test"
+  )
 
   return {
     template: templateName,

@@ -18,7 +18,7 @@ import {
   type PostalTemplateAudience,
   type PostalTemplateReferenceRow,
 } from "../../lib/template-reference";
-import type { PostalTemplateName } from "../../../providers/postal/templates";
+import type { PostalTemplateName } from "../../../lib/postal-template-examples";
 
 const AUDIENCES: PostalTemplateAudience[] = [
   "auth",

@@ -44,7 +44,7 @@ test("buildPostalNotificationInput creates a typed email notification", () => {
   assert.equal(notification.provider_data.subject, "Postal test")
   assert.equal(notification.provider_data.html, "<p>Postal test body</p>")
   assert.equal(notification.provider_data.text, "Postal test body")
-  assert.deepEqual(notification.data, notification.provider_data)
+  assert.equal("data" in notification, false)
   // Idempotency key derived from run id + template + recipient dedupes retries.
   assert.equal(
     notification.idempotency_key,

@@ -1,7 +1,7 @@
 import {
   getPostalTemplateOptions,
   type PostalTemplateName,
-} from "../../providers/postal/templates";
+} from "../../lib/postal-template-examples";
 
 export type PostalTemplateAudience = "auth" | "commerce" | "ops" | "shared";
 export type PostalTemplateSource = "medusa" | "plugin" | "project";
