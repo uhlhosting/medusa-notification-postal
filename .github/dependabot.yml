@@ -5,9 +5,6 @@ updates:
     schedule:
       interval: "weekly"
     ignore:
-      # Medusa 2.16 admin extension build currently fails on esbuild 0.28.x.
-      - dependency-name: "esbuild"
-
       # The admin extension is bundled into @medusajs/dashboard and shares its
       # React, Router and i18n instances at runtime, so these are declared as
       # peerDependencies and the devDependency must mirror whatever the
@@ -21,8 +18,6 @@ updates:
       - dependency-name: "react-dom"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/react"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@types/react-dom"
         update-types: ["version-update:semver-major"]
       - dependency-name: "react-router"
         update-types: ["version-update:semver-major"]
