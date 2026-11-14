@@ -193,11 +193,11 @@ export const TemplatesSection = () => {
         }}
       />
       <div className="px-6 py-4">
-        <InlineTip label={t("templates.workflowTip.label")}>
+        <InlineTip label={t("templates.sendTip.label")}>
           <Trans
             ns="postal"
-            i18nKey="templates.workflowTip.body"
-            components={[<Code key="event" />, <Code key="run" />]}
+            i18nKey="templates.sendTip.body"
+            components={[<Code key="content" />, <Code key="trigger" />]}
           />
         </InlineTip>
       </div>

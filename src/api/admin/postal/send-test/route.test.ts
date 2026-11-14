@@ -80,8 +80,7 @@ test("send test route runs the workflow under a unique transaction id and return
       cc: "cc@example.com",
       bcc: "bcc@example.com",
       headers: { "X-Test": "test" },
-      custom_args: { "arg": "value" },
-      metadata: { "meta": "data" }
+      custom_args: { "arg": "value" }
     }
   } as any
 
@@ -91,10 +90,10 @@ test("send test route runs the workflow under a unique transaction id and return
 
   assert.equal(mockWorkflow.runCount, 1)
   assert.equal(output.status, 200)
-  assert.deepEqual(Object.keys(output.payload ?? {}).sort(), ["delivery", "to", "workflow_run_id"])
-  const runId = output.payload?.workflow_run_id as string
+  assert.deepEqual(Object.keys(output.payload ?? {}).sort(), ["delivery", "to", "transaction_id"])
+  const runId = output.payload?.transaction_id as string
   assert.match(runId, /^postaltest_[0-9A-Z]{26}$/)
-  // The trace id is the Medusa transaction id of the run.
+  // The returned id is the Medusa transaction id of the run.
   assert.deepEqual(mockWorkflow.lastContext, { transactionId: runId })
   assert.equal(output.payload?.to, "test@example.com")
   assert.deepEqual(output.payload?.delivery, mockWorkflow.returnDelivery)
@@ -111,8 +110,7 @@ test("send test route runs the workflow under a unique transaction id and return
     bcc: "bcc@example.com",
     headers: { "X-Test": "test" },
     custom_args: { "arg": "value" },
-    metadata: { "meta": "data" },
-    run_id: output.payload?.workflow_run_id
+    run_id: output.payload?.transaction_id
   })
 })
 
@@ -173,7 +171,7 @@ test("send test route never reuses a run id, so rapid tests are not deduplicated
   for (let index = 0; index < 20; index++) {
     const { output, response } = createResponse()
     await POST({ scope: {}, validatedBody: { to: "ops@example.com" } } as any, response as any)
-    ids.add(output.payload?.workflow_run_id as string)
+    ids.add(output.payload?.transaction_id as string)
   }
 
   assert.equal(ids.size, 20)

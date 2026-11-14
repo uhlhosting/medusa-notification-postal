@@ -8,8 +8,10 @@ import {
   Modules,
 } from "@medusajs/framework/utils"
 import type { CreateNotificationDTO } from "@medusajs/framework/types"
+import { WorkflowManager } from "@medusajs/framework/orchestration"
 import { sendPostalTestWorkflow } from "./send-postal-test"
-import { sendPostalEmailWorkflow } from "./send-postal-email"
+import { recordPostalWebhookWorkflow } from "./record-postal-webhook"
+import * as publicWorkflows from "./index"
 
 const ENV_KEYS = ["POSTAL_FROM", "POSTAL_BASE_URL", "POSTAL_API_KEY", "POSTAL_TEST_TO"]
 
@@ -95,13 +97,18 @@ test("a test send reads settings through Query and sends one complete notificati
   assert.equal(stored.length, 1)
   const [row] = stored
   assert.equal(row.to, "ops@example.com")
-  assert.equal(row.from, "no-reply@example.com")
+  // No per-message sender: the provider uses the configured one.
+  assert.equal(row.from, undefined)
+  assert.equal(row.channel, "email")
   assert.equal(row.template, "order-placed")
   assert.equal(row.trigger_type, "postal.admin.test_send")
-  assert.equal(row.idempotency_key, "postal:postaltest_1:order-placed:ops@example.com")
+  assert.equal(row.idempotency_key, "postal:test:postaltest_1:order-placed:ops@example.com")
   assert.equal(row.data, undefined)
   assert.equal(row.content?.subject, "Order confirmation")
-  assert.equal((row.provider_data as Record<string, unknown>).workflow_run_id, "postaltest_1")
+  assert.match(row.content?.html || "", /Thanks for your order/)
+  // Only the Postal extras travel in provider_data (invariant 2).
+  // Unset extras do not survive the step boundary.
+  assert.deepEqual(row.provider_data, { headers: {}, custom_args: {} })
 
   assert.deepEqual(result.delivery, {
     id: "noti_1",
@@ -172,36 +179,57 @@ test("incomplete settings are INVALID_DATA and nothing is sent", async () => {
   assert.equal(stored.length, 0)
 })
 
-test("sendPostalEmailWorkflow keys a send without a run id by its transaction id", async () => {
+test("a test to several recipients sends one notification each", async () => {
   const { container, stored } = makeContainer()
-  const input = {
-    to: ["a@example.com", "b@example.com"],
-    template: "receipt",
-    resource_type: "order",
-    resource_id: "order_1",
-    provider_data: { subject: "Receipt", text: "Thanks" },
-  }
 
-  const first = await sendPostalEmailWorkflow(container as never).run({
-    input,
-    context: { transactionId: "tx_receipt" },
-  })
-  const replay = await sendPostalEmailWorkflow(container as never).run({
-    input,
-    context: { transactionId: "tx_receipt" },
+  const { result } = await sendPostalTestWorkflow(container as never).run({
+    input: {
+      run_id: "postaltest_many",
+      to: ["a@example.com", "b@example.com"],
+      template: "welcome",
+    },
   })
 
-  assert.equal(stored.length, 2)
   assert.deepEqual(
     stored.map((row) => row.idempotency_key),
     [
-      "postal:tx_receipt:receipt:a@example.com",
-      "postal:tx_receipt:receipt:b@example.com",
+      "postal:test:postaltest_many:welcome:a@example.com",
+      "postal:test:postaltest_many:welcome:b@example.com",
     ]
   )
-  assert.equal(stored[0].resource_type, "order")
-  assert.equal(stored[0].resource_id, "order_1")
-  assert.equal(first.result.notifications.length, 2)
-  assert.equal(first.result.deduplicated, false)
-  assert.equal(replay.result.deduplicated, true)
+  assert.equal(result.notifications.length, 2)
+  assert.equal(result.deduplicated, false)
+  assert.deepEqual(result.delivery.to, ["a@example.com", "b@example.com"])
+})
+
+test("only the test send and the webhook recording are stored, for seven days", () => {
+  const SEVEN_DAYS = 604800
+  const optionsOf = (workflow: { getName(): string }) =>
+    WorkflowManager.getWorkflow(workflow.getName())?.options
+
+  for (const workflow of [sendPostalTestWorkflow, recordPostalWebhookWorkflow]) {
+    const options = optionsOf(workflow)
+    assert.equal(options?.store, true, workflow.getName())
+    assert.equal(options?.retentionTime, SEVEN_DAYS, workflow.getName())
+  }
+  // A replayed callback must run again to re-attempt publication
+  // (invariant 15), so the webhook workflow is never idempotent.
+  assert.notEqual(optionsOf(recordPostalWebhookWorkflow)?.idempotent, true)
+  assert.notEqual(optionsOf(sendPostalTestWorkflow)?.idempotent, true)
+
+  const others = [
+    publicWorkflows.savePostalSettingsWorkflow,
+    publicWorkflows.publishPostalWebhookWorkflow,
+    publicWorkflows.postalPurgeExpiredNotificationsWorkflow,
+    publicWorkflows.postalPurgeWebhookEventsWorkflow,
+  ]
+  for (const workflow of others) {
+    assert.notEqual(optionsOf(workflow)?.store, true, workflow.getName())
+    assert.equal(optionsOf(workflow)?.retentionTime, undefined, workflow.getName())
+  }
+})
+
+test("the plugin exposes no send workflow", () => {
+  assert.equal("sendPostalEmailWorkflow" in publicWorkflows, false)
+  assert.equal(WorkflowManager.getWorkflow("send-postal-email"), undefined)
 })

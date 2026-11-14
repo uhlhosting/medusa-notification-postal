@@ -1,6 +1,10 @@
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
 import { MedusaError } from "@medusajs/framework/utils"
-import { normalizeRecipients } from "./build-postal-notifications"
+
+const normalizeRecipients = (value: string | string[]): string[] =>
+  (Array.isArray(value) ? value : [value])
+    .map((entry) => entry.trim())
+    .filter(Boolean)
 
 export type ValidatePostalTestRecipientStepInput = {
   to?: string | string[] | null

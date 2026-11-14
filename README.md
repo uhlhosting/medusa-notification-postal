@@ -2,7 +2,7 @@
 
 [![coverage](https://gitlab.uhlhost.net/uhlhosting/medusa-notification-postal/badges/main/coverage.svg?job=test)](https://gitlab.uhlhost.net/uhlhosting/medusa-notification-postal/-/jobs?scope=all&ref_type=branches&ref=main)
 
-A production-ready Postal notification provider for Medusa. Designed for reliable transactional email delivery through Postal's HTTP API, strong configuration validation, template-based workflows, and seamless integration with Medusa’s notification system.
+A production-ready Postal notification provider for Medusa. Designed for reliable transactional email delivery through Postal's HTTP API, strong configuration validation, and native use through Medusa’s Notification Module: `createNotifications` and `sendNotificationsStep`, with no send workflow of its own.
 
 ## Release
 
@@ -191,28 +191,515 @@ must resolve to the **same installed copy** the dashboard uses.
      react-router-dom` should then each show a single version. Repeat after
      every Medusa upgrade.
 
-## Workflow tracking
+## Sending notifications
 
-Use Medusa notification workflows and pass workflow metadata in `provider_data`:
+The plugin has no send workflow of its own. You send through Medusa's Notification Module, exactly as with any other provider: `createNotifications` in a subscriber, or `sendNotificationsStep` in a workflow. The provider is selected by `channel: "email"`.
 
 ```ts
 await notificationModuleService.createNotifications({
+  to: "customer@example.com",
   channel: "email",
-  to: "cosmin@example.com",
   template: "order-placed",
   content: {
     subject: "Order confirmation",
     html: "<p>Thanks for your order</p>",
-    text: "Thanks for your order",
-  },
-  provider_data: {
-    workflow_event: "order.placed",
-    workflow_run_id: "wf_run_123",
   },
 })
 ```
 
-The provider logs `workflow_event` and `workflow_run_id` for traceability in Medusa runtime logs.
+### Notification fields
+
+| Field | Use |
+| --- | --- |
+| `to` | One recipient address. For several recipients pass an array of notifications, one per address. |
+| `channel` | `"email"`. |
+| `content.subject` | Required. |
+| `content.html`, `content.text` | At least one is required. A missing text part is derived from the HTML, and text-only content is wrapped in minimal, unbranded HTML. |
+| `template` | A label, not a renderer. It becomes the Postal tag (`uhlhosting.medusa-notification-postal:<template>`) that attributes delivery callbacks, and defaults to `default`. |
+| `from` | Optional per-message sender: one plain address, which wins over the configured sender. Anything else (a display name, a list) is rejected with `invalid_data`; use `provider_data.from_name` for the display name. |
+| `attachments` | `{ filename, content, content_type? }`, where `content` is the base64-encoded file. An entry without `filename` or `content` is rejected with `invalid_data`. Postal's API has no inline (`cid`) attachments, so `disposition` and `id` are not forwarded. |
+| `idempotency_key` | Yours to set (see [Idempotency](#idempotency)). |
+| `trigger_type`, `resource_type`, `resource_id`, `receiver_id` | Stored by Medusa on the notification row. `trigger_type` is the place for the event name. |
+| `data` | Stored by Medusa, never read by this provider. |
+| `provider_data` | Postal extras only: `cc`, `bcc`, `reply_to`, `from_name`, `headers`, `custom_args`. |
+
+**The provider does not render templates.** It never builds a message from `template` and `data`: render the subject and body in your own code and pass them in `content`. A notification without that content is rejected (`invalid_data`), so a template name alone never mails a placeholder to a customer. The [built-in templates](#template-registry) are Admin previews and test-send fixtures.
+
+The examples below interpolate values into HTML for brevity. Escape anything that comes from a customer or the catalogue, or render with your template engine of choice.
+
+### What Medusa stores
+
+Medusa stores `data` **and** `provider_data` on the notification row, and both are visible to every Admin user who can read notifications. `content` is not stored.
+
+- Put one-time tokens and links (invite, password reset, e-mail verification) in `content` only. Never put them in `data`, `provider_data.headers` or `provider_data.custom_args`.
+- Send token-bearing mail from a subscriber, or from a workflow that is **not** stored. A stored workflow execution (`store: true`, or any long-running workflow) keeps the input of `sendNotificationsStep`, including `content.html`, for its retention time.
+- Keep `data` small or leave it out. The provider does not need it.
+
+### Idempotency
+
+Medusa deduplicates by `idempotency_key`, which is unique per notification row: a key whose row is `success` or `pending` is skipped and not returned. Build one key per recipient and occasion, for example `order-placed:<order id>`. Do not reuse one key for several recipients, and include an attempt or date part when the same mail may legitimately go out again later. A key only deduplicates while its row exists (see `notification_retention_days`).
+
+Do not retry a failed notification with the same key. With Medusa 2.22.x a key whose row is `failure` is handed to the provider again, so the mail can go out, but `createNotifications` then throws `not_found` and the row stays `failure`; every further call with that key sends another copy and throws again. (This is read from the Notification module's code, `@medusajs/notification` 2.22.6.) For a deliberate retry use a new key, for example with a new attempt part.
+
+### product.created
+
+In a subscriber:
+
+```ts
+// src/subscribers/product-created.ts
+import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
+import { Modules } from "@medusajs/framework/utils"
+
+export default async function productCreatedHandler({
+  event: { data },
+  container,
+}: SubscriberArgs<{ id: string }>) {
+  const query = container.resolve("query")
+  const {
+    data: [product],
+  } = await query.graph({
+    entity: "product",
+    fields: ["id", "title"],
+    filters: { id: data.id },
+  })
+
+  await container.resolve(Modules.NOTIFICATION).createNotifications({
+    to: "catalogue@example.com",
+    channel: "email",
+    template: "product-created",
+    trigger_type: "product.created",
+    resource_type: "product",
+    resource_id: product.id,
+    idempotency_key: `product-created:${product.id}`,
+    content: {
+      subject: `New product: ${product.title}`,
+      html: `<p>${product.title} was added to the catalogue.</p>`,
+    },
+  })
+}
+
+export const config: SubscriberConfig = { event: "product.created" }
+```
+
+In a workflow, with the content built in `transform()`:
+
+```ts
+// src/workflows/send-product-created.ts
+import {
+  createWorkflow,
+  transform,
+  WorkflowResponse,
+} from "@medusajs/framework/workflows-sdk"
+import {
+  sendNotificationsStep,
+  useQueryGraphStep,
+} from "@medusajs/medusa/core-flows"
+
+export const sendProductCreatedWorkflow = createWorkflow(
+  "send-product-created",
+  function ({ id }: { id: string }) {
+    const { data: products } = useQueryGraphStep({
+      entity: "product",
+      fields: ["id", "title"],
+      filters: { id },
+      options: { throwIfKeyNotFound: true },
+    })
+
+    const notifications = transform({ products }, ({ products }) => [
+      {
+        to: "catalogue@example.com",
+        channel: "email",
+        template: "product-created",
+        trigger_type: "product.created",
+        resource_type: "product",
+        resource_id: products[0].id,
+        idempotency_key: `product-created:${products[0].id}`,
+        content: {
+          subject: `New product: ${products[0].title}`,
+          html: `<p>${products[0].title} was added to the catalogue.</p>`,
+        },
+      },
+    ])
+
+    return new WorkflowResponse(sendNotificationsStep(notifications))
+  }
+)
+```
+
+The subscriber then only runs it: `await sendProductCreatedWorkflow(container).run({ input: { id: data.id } })`.
+
+The snippets below leave out their imports. They come from the same places: `SubscriberArgs`, `SubscriberConfig` and `MedusaContainer` from `@medusajs/framework`; `Modules` from `@medusajs/framework/utils`; `createWorkflow`, `transform`, `when` and `WorkflowResponse` from `@medusajs/framework/workflows-sdk`; `sendNotificationsStep`, `useQueryGraphStep` and `updateCartsStep` from `@medusajs/medusa/core-flows`.
+
+### user.created
+
+```ts
+// src/subscribers/user-created.ts
+export default async function userCreatedHandler({
+  event: { data },
+  container,
+}: SubscriberArgs<{ id: string }>) {
+  const user = await container.resolve(Modules.USER).retrieveUser(data.id)
+
+  await container.resolve(Modules.NOTIFICATION).createNotifications({
+    to: user.email,
+    channel: "email",
+    template: "welcome",
+    trigger_type: "user.created",
+    resource_type: "user",
+    resource_id: user.id,
+    receiver_id: user.id,
+    idempotency_key: `user-created:${user.id}`,
+    content: {
+      subject: "Welcome",
+      text: `Hello ${user.first_name ?? ""}, your account is ready.`,
+    },
+  })
+}
+
+export const config: SubscriberConfig = { event: "user.created" }
+```
+
+### order.placed
+
+Send only when the order has an e-mail address:
+
+```ts
+// src/workflows/send-order-confirmation.ts
+export const sendOrderConfirmationWorkflow = createWorkflow(
+  "send-order-confirmation",
+  function ({ id }: { id: string }) {
+    const { data: orders } = useQueryGraphStep({
+      entity: "order",
+      fields: ["id", "display_id", "email", "customer_id", "currency_code", "total"],
+      filters: { id },
+      options: { throwIfKeyNotFound: true },
+    })
+
+    when({ orders }, ({ orders }) => Boolean(orders[0].email)).then(() => {
+      const notifications = transform({ orders }, ({ orders: [order] }) => [
+        {
+          to: order.email!,
+          channel: "email",
+          template: "order-placed",
+          trigger_type: "order.placed",
+          resource_type: "order",
+          resource_id: order.id,
+          receiver_id: order.customer_id,
+          idempotency_key: `order-placed:${order.id}`,
+          content: {
+            subject: `Order #${order.display_id} confirmed`,
+            html: `<p>Thanks for your order. Total: ${order.total} ${order.currency_code.toUpperCase()}</p>`,
+          },
+          provider_data: { reply_to: "orders@example.com" },
+        },
+      ])
+
+      sendNotificationsStep(notifications)
+    })
+
+    return new WorkflowResponse({ id })
+  }
+)
+```
+
+```ts
+// src/subscribers/order-placed.ts
+export default async function orderPlacedHandler({
+  event: { data },
+  container,
+}: SubscriberArgs<{ id: string }>) {
+  await sendOrderConfirmationWorkflow(container).run({ input: { id: data.id } })
+}
+
+export const config: SubscriberConfig = { event: "order.placed" }
+```
+
+### invite.created and invite.resent
+
+One subscriber handles both events. The invite token goes into `content` only, and the mail is sent straight from the subscriber (see [What Medusa stores](#what-medusa-stores)). A resent invite must go out again, so no `idempotency_key` is set.
+
+```ts
+// src/subscribers/user-invited.ts
+export default async function inviteHandler({
+  event: { data, name },
+  container,
+}: SubscriberArgs<{ id: string }>) {
+  const query = container.resolve("query")
+  const config = container.resolve("configModule")
+  const {
+    data: [invite],
+  } = await query.graph({
+    entity: "invite",
+    fields: ["id", "email", "token"],
+    filters: { id: data.id },
+  })
+
+  const backendUrl =
+    config.admin.backendUrl !== "/" ? config.admin.backendUrl : "http://localhost:9000"
+  const inviteUrl = `${backendUrl}${config.admin.path}/invite?token=${invite.token}`
+
+  await container.resolve(Modules.NOTIFICATION).createNotifications({
+    to: invite.email,
+    channel: "email",
+    template: "admin-invite",
+    trigger_type: name,
+    resource_type: "invite",
+    resource_id: invite.id,
+    content: {
+      subject: "You have been invited",
+      html: `<p><a href="${inviteUrl}">Accept the invitation</a></p>`,
+    },
+  })
+}
+
+export const config: SubscriberConfig = {
+  event: ["invite.created", "invite.resent"],
+}
+```
+
+### auth.password_reset
+
+The payload is `{ entity_id, token, actor_type }`; `entity_id` is the e-mail address with the `emailpass` provider. Customers reset in the storefront, admin users in the dashboard. Every request is a new mail, so no `idempotency_key` is set.
+
+```ts
+// src/subscribers/password-reset.ts
+export default async function passwordResetHandler({
+  event: { data },
+  container,
+}: SubscriberArgs<{ entity_id: string; token: string; actor_type: string }>) {
+  const config = container.resolve("configModule")
+
+  const urlPrefix =
+    data.actor_type === "customer"
+      ? config.admin.storefrontUrl || "https://storefront.example.com"
+      : `${
+          config.admin.backendUrl !== "/" ? config.admin.backendUrl : "http://localhost:9000"
+        }${config.admin.path}`
+  const resetUrl = `${urlPrefix}/reset-password?token=${data.token}&email=${encodeURIComponent(
+    data.entity_id
+  )}`
+
+  await container.resolve(Modules.NOTIFICATION).createNotifications({
+    to: data.entity_id,
+    channel: "email",
+    template: "password-reset",
+    trigger_type: "auth.password_reset",
+    content: {
+      subject: "Reset your password",
+      html: `<p><a href="${resetUrl}">Choose a new password</a>. The link expires soon.</p>`,
+    },
+  })
+}
+
+export const config: SubscriberConfig = { event: "auth.password_reset" }
+```
+
+### auth.verification_requested
+
+The payload is `{ entity_id, entity_type, code, code_provider, auth_identity_id, expires_at }` (Medusa 2.17 and later). Only `entity_type: "email"` is an e-mail verification.
+
+```ts
+// src/subscribers/send-email-verification.ts
+export default async function verificationHandler({
+  event: { data },
+  container,
+}: SubscriberArgs<{ entity_id: string; entity_type: string; code: string }>) {
+  if (data.entity_type !== "email") {
+    return
+  }
+
+  const config = container.resolve("configModule")
+  const storefrontUrl = config.admin.storefrontUrl || "https://storefront.example.com"
+  const verificationUrl = `${storefrontUrl}/verify-account?token=${
+    data.code
+  }&email=${encodeURIComponent(data.entity_id)}`
+
+  await container.resolve(Modules.NOTIFICATION).createNotifications({
+    to: data.entity_id,
+    channel: "email",
+    template: "email-verification",
+    trigger_type: "auth.verification_requested",
+    content: {
+      subject: "Verify your email address",
+      html: `<p><a href="${verificationUrl}">Verify your email address</a></p>`,
+    },
+  })
+}
+
+export const config: SubscriberConfig = { event: "auth.verification_requested" }
+```
+
+### Abandoned carts (scheduled job)
+
+There is no Medusa event for an abandoned cart: a scheduled job finds the carts and runs a workflow. Each reminder needs a key per cart **and per attempt**; a key per cart alone would block every later reminder for that cart, and a failed key must not be reused (see [Idempotency](#idempotency)). Here the attempt is the run date.
+
+The workflow handles **one cart**: it sends the reminder and then marks the cart, and the job runs it once per cart. A cart whose send fails is therefore the only one left unmarked. It is picked up by the next daily run under a new key, while the carts that were delivered are already marked and are not mailed again.
+
+```ts
+// src/workflows/send-abandoned-cart.ts
+type Input = {
+  attempt: string // e.g. "2026-11-14"
+  cart: { id: string; email: string; customer_id?: string | null; metadata?: Record<string, unknown> | null }
+}
+
+export const sendAbandonedCartWorkflow = createWorkflow(
+  "send-abandoned-cart",
+  function (input: Input) {
+    const notifications = transform({ input }, ({ input: { cart, attempt } }) => [
+      {
+        to: cart.email,
+        channel: "email",
+        template: "abandoned-cart",
+        trigger_type: "cart.abandoned",
+        resource_type: "cart",
+        resource_id: cart.id,
+        receiver_id: cart.customer_id,
+        idempotency_key: `abandoned-cart:${cart.id}:${attempt}`,
+        content: {
+          subject: "You left items in your cart",
+          html: `<p><a href="https://storefront.example.com/cart/recover/${cart.id}">Return to your cart</a></p>`,
+        },
+      },
+    ])
+
+    sendNotificationsStep(notifications)
+
+    // Mark the cart so the next job run skips it.
+    const updates = transform({ input }, ({ input: { cart, attempt } }) => [
+      {
+        id: cart.id,
+        metadata: { ...cart.metadata, abandoned_notification: attempt },
+      },
+    ])
+    updateCartsStep(updates)
+
+    return new WorkflowResponse({ attempt: input.attempt })
+  }
+)
+```
+
+```ts
+// src/jobs/send-abandoned-cart-notification.ts
+export default async function abandonedCartJob(container: MedusaContainer) {
+  const query = container.resolve("query")
+  const logger = container.resolve("logger")
+  const { data: carts } = await query.graph({
+    entity: "cart",
+    fields: ["id", "email", "customer_id", "metadata", "items.id"],
+    filters: {
+      updated_at: { $lt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      email: { $ne: null },
+      completed_at: null,
+    },
+    pagination: { take: 100 },
+  })
+
+  const attempt = new Date().toISOString().slice(0, 10)
+
+  for (const cart of carts) {
+    if (!cart.email || !cart.items?.length || cart.metadata?.abandoned_notification) {
+      continue
+    }
+
+    const { errors } = await sendAbandonedCartWorkflow(container).run({
+      input: { attempt, cart: { ...cart, email: cart.email } },
+      throwOnError: false,
+    })
+    if (errors.length) {
+      // Left unmarked: tomorrow's run tries this cart again under a new key.
+      logger.warn(`Abandoned-cart reminder failed for cart ${cart.id}`)
+    }
+  }
+}
+
+export const config = { name: "abandoned-cart-notification", schedule: "0 0 * * *" }
+```
+
+Two limits remain. A second run on the same day skips the carts already delivered (same key), but a cart whose send failed that day is not retried cleanly until the date changes. And if the send succeeds but marking the cart fails, the next day's run mails that cart again.
+
+When you do pass several notifications in one array, Medusa sends them in parallel, one Postal request each. If one fails, the call throws after the others were sent, and `sendNotificationsStep` has no compensation: on a retry with the same keys the delivered entries are skipped, and the failed one needs a new key.
+
+### Attachments
+
+```ts
+import { readFile } from "node:fs/promises"
+
+await notificationModuleService.createNotifications({
+  to: "customer@example.com",
+  channel: "email",
+  template: "invoice",
+  content: { subject: "Your invoice", text: "Your invoice is attached." },
+  attachments: [
+    {
+      filename: "invoice.pdf",
+      content_type: "application/pdf",
+      content: (await readFile("/tmp/invoice.pdf")).toString("base64"),
+    },
+  ],
+})
+```
+
+`content_type` defaults to `application/octet-stream`. The provider sets no size limit of its own; Postal's message size limit applies.
+
+### cc, bcc, reply_to and other Postal extras
+
+```ts
+await notificationModuleService.createNotifications({
+  to: "customer@example.com",
+  from: "orders@example.com", // optional; one plain address
+  channel: "email",
+  template: "order-placed",
+  content: { subject: "Order confirmation", html: "<p>Thanks for your order</p>" },
+  provider_data: {
+    from_name: "Example Store",
+    reply_to: "support@example.com",
+    cc: "billing@example.com",
+    bcc: ["archive@example.com"],
+    headers: { "X-Trace-Id": "trace_123" },
+    custom_args: { order_id: "ord_123" },
+  },
+})
+```
+
+- `from_name` formats the sender as `Name <email>`.
+- `cc` and `bcc` take one address or a list.
+- `headers` forwards `X-*`, `Reply-To`, `List-Unsubscribe`, `List-Unsubscribe-Post`, `Message-ID`, `In-Reply-To`, `References` and `MIME-Version`; other names are dropped.
+- `custom_args` become `X-Postal-Custom-Arg-<name>` headers. Only string, number and boolean values are sent.
+- `reply_to` is forwarded to Postal as both the `reply_to` field and the `Reply-To` header when it is exactly one bare printable-ASCII address (surrounding whitespace is trimmed). Anything else (a display name, a list, CR/LF, non-ASCII or invisible characters) is dropped and a warning is logged that names no address; the message is still sent, without a reply path. A `Reply-To` entry in `provider_data.headers` (in any letter case) gets the same check and is dropped the same way when it is not one plain address. When `reply_to` is valid it replaces any such header, and at most one `Reply-To` is sent. This makes it safe to pass a customer-supplied address, such as a contact-form enquirer's, either way.
+
+A `provider_data` that still carries `subject`, `html`, `text` or `from` is rejected with `invalid_data` and a pointer to the [3.0.0 upgrade](#300-upgrade).
+
+### Out of scope
+
+These appear in Medusa's notification guides and are not something an e-mail provider for Postal does:
+
+- **Admin feed notifications** (`channel: "feed"`, template `admin-ui`): register Medusa's Local provider for the `feed` channel. Register Postal for `email` only.
+- **Slack** and **SMS** channels: use a provider for that channel.
+- **Mailchimp audiences and campaigns**: Postal has no audience or list API. Query the recipients yourself and send one notification per address.
+- **SendGrid `personalizations`** and provider-side dynamic templates: send one notification per recipient, with the rendered content.
+
+### Stored workflow executions
+
+Two plugin workflows are stored, with a retention of seven days (`retentionTime: 604800`), so you can inspect them under **Settings → Workflows**:
+
+- `send-postal-test`: the Admin test send. Its execution holds everything the operator entered for those seven days: the recipients, cc/bcc, `reply_to`, sender name, custom headers, `custom_args`, subject and message body, plus the per-recipient `idempotency_key`, which contains the recipient address. The body is held once in the workflow input and once more per recipient in the step results, so a test with a large body and many recipients makes a large execution record. `POST /admin/postal/send-test` returns the execution's `transaction_id`.
+- `record-postal-webhook`: one execution per callback the webhook route accepts, holding redacted delivery metadata only. That includes callbacks the plugin then ignores and does not record as an event: messages not tagged by this plugin (other senders on the same Postal server), unknown statuses, and opens and clicks when `ignore_engagement_webhooks` is on. That option stops the event row and the `postal.*` event, not the stored execution.
+
+The other plugin workflows (`save-postal-settings`, `publish-postal-webhook` and the two purge workflows) are not stored.
+
+Stored executions and their retention are a feature of Medusa's Workflow Engine Module. Use the Redis Workflow Engine in production, and always when more than one instance (server and worker, or several replicas) runs: the in-memory engine is meant for development and a single process.
+
+### Exported workflows
+
+`@uhlhosting/medusa-notification-postal/workflows` exports the maintenance workflows, not a send workflow:
+
+| Workflow | Input | Notes |
+| --- | --- | --- |
+| `savePostalSettingsWorkflow` | `{ auth_type?, from?, base_url?, test_to? }` | Hook `postalSettingsSaved` receives `{ settings }` (public settings, no secrets); throwing rolls the settings row back. |
+| `publishPostalWebhookWorkflow` | `{ id }` (a recorded webhook event id) | Returns `{ id, published }`. |
+| `postalPurgeExpiredNotificationsWorkflow`, `postalPurgeWebhookEventsWorkflow` | see [Plugin options](#plugin-options) | Run by the retention jobs. |
+
+The package root also exports the type `PostalProviderData` for typing `provider_data`.
 
 ## Postal Webhooks
 
@@ -255,119 +742,26 @@ When the key is set, the plugin verifies the signature over the exact raw reques
 
 Leave the variable unset to rely on the URL token alone.
 
-### Template registry and metadata passthrough
+### Template registry
 
-Every notification must supply its own content: a `subject` plus an `html` or `text` body, in the core `content` field or in `provider_data`. A missing text part is derived from the HTML, and text-only content is wrapped in minimal, unbranded HTML. A notification without that content is rejected; the provider never substitutes example content, so a template name alone never mails a placeholder to a customer. Transport fields (`from`, `cc`, `bcc`, `headers`, …) are read from `provider_data` only. The notification's `data` holds template variables that Medusa stores and shows to Admin users, so it never steers the sender, recipients or headers.
+The template name of a notification is a label: it becomes the Postal tag (`uhlhosting.medusa-notification-postal:<template>`) that attributes delivery callbacks. Any name works, with the content you pass (see [Sending notifications](#sending-notifications)).
 
-The template name is a label: it becomes the Postal tag (`uhlhosting.medusa-notification-postal:<template>`) that attributes delivery callbacks. The plugin ships example content for common notification flows, used by the admin preview and test-send panel:
+The plugin ships example content for common notification flows. It is used by the Admin template preview and the test-send form only, never on the delivery path:
 
-| Template | Purpose | Typical Medusa event | Notes |
+| Template | Purpose | Trigger | Notes |
 | --- | --- | --- | --- |
 | `default` | Untemplated notifications | Any notification without a template name | The tag used when no template name is given; content always comes from the caller. |
-| `postal-test` | Provider transport validation | `postal.example.test` | Used for operator sends and transport checks. |
-| `postal-admin-test` | Admin settings validation | `admin.postal.test` | Used by the admin test-send form. |
-| `order-placed` | Customer order confirmation | `order.placed` | Shared transactional order mail. |
-| `admin-invite` | Native Medusa Admin invitation | `invite.created`, `invite.resent` | Use application-rendered content so the environment-specific invite URL is delivered without logging the token. |
-| `password-reset` | Account password reset | `customer.password_reset` | Shared auth email template. |
-| `email-verification` | Account email verification | `customer.email_verification` | Shared auth email template. |
-| `welcome` | Customer onboarding | `customer.welcome` | Shared onboarding and first-contact template. |
-| `abandoned-cart` | Cart recovery | `cart.abandoned` | Shared recovery reminder template. |
-| `restock-available` | Back-in-stock alert | `restock.available` | Shared inventory alert template. |
+| `postal-test` | Provider transport validation | `postal.example.test` (plugin) | Used for operator sends and transport checks. |
+| `postal-admin-test` | Admin settings validation | `postal.admin.test_send` (plugin) | The `trigger_type` of every Admin test send. |
+| `order-placed` | Customer order confirmation | `order.placed` | Medusa event. |
+| `admin-invite` | Medusa Admin invitation | `invite.created`, `invite.resent` | Medusa events. Render the invite URL into `content` only. |
+| `password-reset` | Account password reset | `auth.password_reset` | Medusa event. |
+| `email-verification` | Account email verification | `auth.verification_requested` | Medusa event. |
+| `welcome` | Onboarding | `user.created` | Medusa event. |
+| `abandoned-cart` | Cart recovery | `cart.abandoned` (project workflow) | Not a Medusa event: a scheduled job in your project. |
+| `restock-available` | Back-in-stock alert | `restock.available` (project workflow) | Not a Medusa event: emitted by your project. |
 
-Any other template name works the same way: it is used as the tag, with the content you pass. You can also pass extra tracing data through `provider_data.metadata` and `provider_data.custom_args`:
-
-```ts
-provider_data: {
-  subject: "Order confirmation",
-  html: "<p>Thanks for your order</p>",
-  text: "Thanks for your order",
-  workflow_event: "order.placed",
-  workflow_run_id: "wf_run_123",
-  metadata: {
-    store: "main",
-    environment: "production",
-  },
-  custom_args: {
-    order_id: "ord_123",
-    customer_group: "vip",
-  },
-}
-```
-
-`custom_args` are normalized into safe email headers for transport-level traceability. `metadata` stays available in Medusa-side notification data and logs.
-
-The admin Postal settings page uses these examples for test-send template selection; a test send always carries a complete message: the selected example when you leave the body empty, otherwise exactly your HTML and/or text (never mixed with the example). The sender is always the configured one.
-The selected template also shows a preview of its subject, text, and HTML in the admin test-send panel.
-That panel also includes a full example payload with recipient, sender identity, workflow metadata, and sample custom args for the selected template.
-The same panel now lets you load the example values into the test form with one click, edit the message subject/text/HTML/custom args/metadata, or copy the example JSON directly.
-It also exposes `cc`, `bcc`, and custom `headers` so test sends match the provider contract more closely.
-
-You can also set sender identity fields when you need branded mail or a separate reply path:
-
-```ts
-provider_data: {
-  from: "no-reply@example.com",
-  from_name: "Postal Admin",
-  reply_to: "support@example.com",
-  cc: "billing@example.com",
-  bcc: ["archive@example.com"],
-  headers: {
-    "X-Trace-Id": "trace_123",
-  },
-}
-```
-
-`from_name` formats the sender as `Name <email>`. `reply_to` is forwarded to Postal as both the `reply_to` field and the `Reply-To` header when it is exactly one bare printable-ASCII address (surrounding whitespace is trimmed). Anything else (a display name, a list, CR/LF, non-ASCII or invisible characters) is dropped and a warning is logged that names no address; the message is still sent, without a reply path. A `Reply-To` entry in `provider_data.headers` (in any letter case) gets the same check and is dropped the same way when it is not one plain address. When `reply_to` is valid it replaces any such header, and at most one `Reply-To` is sent. This makes it safe to pass a customer-supplied address, such as a contact-form enquirer's, either way.
-
-### Programmatic Workflows
-
-`sendPostalEmailWorkflow` sends one e-mail per recipient through Medusa's Notification module and the Postal provider.
-
-```typescript
-import { sendPostalEmailWorkflow } from "@uhlhosting/medusa-notification-postal"
-
-const { result } = await sendPostalEmailWorkflow(req.scope).run({
-  input: {
-    to: "cosmin@example.com",
-    from: "custom-sender@example.com", // Optional, defaults to the configured sender
-    template: "order-placed",          // Optional, the Postal tag; defaults to "default"
-    resource_type: "order",            // Optional, stored on the notification row
-    resource_id: "order_123",          // Optional, stored on the notification row
-    provider_data: {
-      subject: "Your order",
-      html: "<p>Thanks for your order.</p>",
-      text: "Thanks for your order.",
-      cc: "billing@example.com",
-      workflow_event: "order.placed",  // Stored as the notification's trigger_type
-      workflow_run_id: "wf_run_123",   // Optional, keys the idempotency_key
-    },
-  },
-})
-
-// result:
-// {
-//   notifications: [{ id, to, status, external_id, created_at }],
-//   deduplicated: false
-// }
-```
-
-Without `workflow_run_id`, the workflow's transaction id keys the `idempotency_key`, so a replay of the same transaction does not send twice; a new run is a new send. `deduplicated` is `true` when a recipient was skipped because its key was already sent, and that recipient is then absent from `notifications`.
-
-The exported workflows expose hooks:
-
-| Workflow | Hook | Input | Use |
-| --- | --- | --- | --- |
-| `sendPostalEmailWorkflow` | `postalNotificationsBuilt` | `{ notifications }` (the `CreateNotificationDTO`s) | Runs before the send; throw to reject it |
-| `sendPostalEmailWorkflow` | `postalEmailSent` | `{ notifications }` (as in the result) | Runs after the notification rows exist |
-| `savePostalSettingsWorkflow` | `postalSettingsSaved` | `{ settings }` (public settings, no secrets) | Throwing rolls the settings row back |
-
-```typescript
-sendPostalEmailWorkflow.hooks.postalEmailSent(async ({ notifications }, { container }) => {
-  // e.g. link the notification ids to your own records
-})
-```
-
-`publishPostalWebhookWorkflow` takes `{ id }` (a recorded webhook event id) and returns `{ id, published }`.
+A test send from the Admin always carries a complete message: the selected example when you leave the body empty, otherwise exactly your HTML and/or text (never mixed with the example). The sender is always the configured one. The form also takes `cc`, `bcc`, a sender name, a reply-to address, custom `headers` and `custom_args`, and the template preview shows the example as a native notification payload.
 
 ## Admin API
 
@@ -377,7 +771,7 @@ Every `/admin` route requires an authenticated Medusa admin user (session, beare
 | --- | --- | --- |
 | `GET /admin/plugin-settings/postal` | | `{ settings }`: effective non-secret settings, `configured` booleans for secrets, `pending_restart` |
 | `POST /admin/plugin-settings/postal` | `{ auth_type?, from?, base_url?, test_to? }` (an empty string clears a saved override) | `{ settings }` with `pending_restart: true` |
-| `POST /admin/postal/send-test` | `to`, `template`, `subject`, `html`, `text`, `cc`, `bcc`, `from_name`, `reply_to`, `headers`, `custom_args`, `metadata` (all optional; body up to 5 MB) | `{ workflow_run_id, to, delivery }` |
+| `POST /admin/postal/send-test` | `to`, `template`, `subject`, `html`, `text`, `cc`, `bcc`, `from_name`, `reply_to`, `headers`, `custom_args` (all optional; body up to 5 MB) | `{ transaction_id, to, delivery }`; `transaction_id` is the stored `send-postal-test` execution |
 | `GET /admin/postal/health` | | `{ health: { status: "ok", auth_type, mode } }`, or `503` `{ health: { status: "unavailable" } }` |
 | `GET /admin/postal/notifications` | `limit` (1–100, default 20), `offset`, `status` (`pending`, `success`, `failure`), `q` (matches `template` or `external_id`) | `{ notifications, count, limit, offset }`, newest first |
 | `GET /admin/postal/webhooks` | `limit` (1–100, default 25), `offset`, `status`, `event_type`, `q` (matches `message_id`) | `{ events, count, limit, offset }`, newest first |
@@ -386,11 +780,38 @@ Every `/admin` route requires an authenticated Medusa admin user (session, beare
 
 `/admin/postal/notifications` lists only notifications sent by the `postal` provider and selects `id`, `channel`, `template`, `status`, `external_id`, `provider_id` and `created_at`: never recipients, template data or provider payloads. `/admin/postal/webhooks` selects only `id`, `event_type`, `status`, `message_id`, `occurred_at` and `created_at`. Both reject any other query parameter, including `fields` and `order`.
 
+## 3.0.0 upgrade
+
+3.0.0 is native only: the plugin no longer has a send workflow or a content contract of its own. You send through Medusa's Notification Module (see [Sending notifications](#sending-notifications)), and a notification that still uses the 2.x shape fails with `invalid_data` instead of being sent differently.
+
+| 2.x | 3.0.0 |
+| --- | --- |
+| `sendPostalEmailWorkflow` | Removed. Use `sendNotificationsStep` from `@medusajs/medusa/core-flows` in your own workflow, or `createNotifications` in a subscriber. Pass one notification per recipient. |
+| Hooks `postalNotificationsBuilt`, `postalEmailSent` | Removed. Put the logic in your own workflow steps before and after `sendNotificationsStep`. |
+| `provider_data.subject`, `.html`, `.text` | `content.subject`, `content.html`, `content.text`. A leftover field is rejected. |
+| `provider_data.from` | `from` on the notification: one plain address, validated. A leftover field is rejected. |
+| `provider_data.from_name`, `.reply_to`, `.cc`, `.bcc`, `.headers`, `.custom_args` | Unchanged. |
+| `provider_data.workflow_event` | `trigger_type` on the notification. |
+| `provider_data.workflow_run_id` | No one-to-one replacement. For tracing, use the transaction id of your own workflow execution. For deduplication, set an `idempotency_key` you build per recipient (see [Idempotency](#idempotency)); a run id reused across recipients would collide, because the key is unique per notification row. |
+| `provider_data.metadata` | Removed; it was stored but never sent. Use `resource_type`/`resource_id`, or `custom_args` for values that should travel as headers. |
+| `idempotency_key` derived by the plugin (`postal:<run>:<template>:<to>`) | Yours to set. Only the Admin test send still derives one (`postal:test:<transaction id>:<template>:<to>`). |
+| Attachment without `filename` or `content` was dropped | Rejected with `invalid_data`. |
+| `POST /admin/postal/send-test` body field `metadata` | Removed; the request is rejected (`400`). |
+| `POST /admin/postal/send-test` response `workflow_run_id` | Renamed to `transaction_id`. |
+
+Also new:
+
+- **Stored executions.** `send-postal-test` and `record-postal-webhook` are stored for seven days; see [Stored workflow executions](#stored-workflow-executions) for what they hold and the Workflow Engine requirement.
+- **Postal's error code in failures.** A rejected send reads `Postal API request failed (HTTP 200, UnauthenticatedFromAddress)`; the provider's message text is still never echoed.
+- **Rows written by 2.x.** Notification rows created before the upgrade keep the full `provider_data` they were sent with, including subjects and bodies, and with them any invite, reset or verification links. Medusa shows them to Admin users who can read notifications. Set `notification_retention_days` (see [Plugin options](#plugin-options)) to purge old rows.
+
 ## Production migration
 
 Medusa 2.22.6/UI 4.2.13 and the callback replay/publication migration are required. See [migration and deployment gates](docs/production-readiness-migration.md) before upgrading server/worker processes.
 
-### Upgrade notes: native module, provider and job behaviour
+### 2.0.0 upgrade notes: native module, provider and job behaviour
+
+These notes describe the upgrade to 2.0.0. Where they mention `sendPostalEmailWorkflow`, content in `provider_data` or `workflow_run_id`, the [3.0.0 upgrade](#300-upgrade) supersedes them.
 
 Run `medusa db:migrate` before starting the upgraded server. It adds `postal_setting.revision` and the soft-delete indexes the data models declare, and repairs settings rows that earlier versions seeded from the environment: every stored `from`, `base_url` or `test_to` value that still equals `POSTAL_FROM`, `POSTAL_BASE_URL` or `POSTAL_TEST_TO` at migration time is cleared, so the variable governs it again. The effective configuration does not change; values saved in the admin that differ from the environment are kept.
 

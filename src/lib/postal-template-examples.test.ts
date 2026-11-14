@@ -36,9 +36,11 @@ test("getPostalTemplateExample returns example payload data", () => {
   assert.deepEqual(example.cc, [])
   assert.deepEqual(example.bcc, [])
   assert.equal(example.headers["X-Order-Id"], "ord_123")
-  assert.equal(example.workflow_event, "order.placed")
+  assert.equal(example.trigger_type, "order.placed")
   assert.equal(example.custom_args.order_id, "ord_123")
-  assert.equal(example.metadata.store, "main")
+  assert.equal("metadata" in example, false)
+  assert.equal("workflow_event" in example, false)
+  assert.equal("workflow_run_id" in example, false)
 })
 
 test("getPostalTemplatePreview returns the template content for new templates", () => {
@@ -74,9 +76,8 @@ test("getPostalTemplatePreview returns the Admin invitation content", () => {
 test("getPostalTemplateExample returns a redaction-safe Admin invitation example", () => {
   const example = getPostalTemplateExample("admin-invite")
 
-  assert.equal(example.workflow_event, "invite.created")
+  assert.equal(example.trigger_type, "invite.created")
   assert.equal(example.custom_args.invite_id, "invite_123")
-  assert.equal(example.metadata.audience, "admin")
   assert.equal("invite_token" in example.custom_args, false)
 })
 
@@ -96,8 +97,19 @@ test("getPostalTemplateExample returns the email verification example payload", 
   assert.equal(example.from, "security@example.com")
   assert.equal(example.reply_to, "support@example.com")
   assert.equal(example.headers["X-Verification-Flow"], "email-verification")
-  assert.equal(example.custom_args.verification_token, "token_456")
-  assert.equal(example.metadata.store, "main")
+  assert.equal(example.trigger_type, "auth.verification_requested")
+  // provider_data is stored and visible to Admin users, so the example must
+  // not teach passing a token through custom_args.
+  assert.deepEqual(example.custom_args, { flow: "email-verification" })
+})
+
+test("the examples use the documented Medusa event names", () => {
+  assert.equal(getPostalTemplateExample("password-reset").trigger_type, "auth.password_reset")
+  assert.deepEqual(getPostalTemplateExample("password-reset").custom_args, { flow: "password-reset" })
+  assert.equal(getPostalTemplateExample("welcome").trigger_type, "user.created")
+  assert.equal(getPostalTemplateExample("postal-admin-test").trigger_type, "postal.admin.test_send")
+  // Project workflows, not Medusa events.
+  assert.equal(getPostalTemplateExample("abandoned-cart").trigger_type, "cart.abandoned")
 })
 
 test("getPostalTemplatePreview keeps registry metadata for recovery templates", () => {
@@ -108,15 +120,13 @@ test("getPostalTemplatePreview keeps registry metadata for recovery templates", 
   assert.match(preview.html, /Cart Recovery/)
 })
 
-test("getPostalTemplateExample carries workflow metadata and headers", () => {
+test("getPostalTemplateExample carries the trigger and headers", () => {
   const example = getPostalTemplateExample("restock-available")
 
-  assert.equal(example.workflow_event, "restock.available")
-  assert.equal(example.workflow_run_id, "wf_example_restock_available")
+  assert.equal(example.trigger_type, "restock.available")
   assert.equal(example.headers["X-Trace-Id"], undefined)
   assert.deepEqual(example.cc, [])
   assert.deepEqual(example.bcc, [])
-  assert.equal(example.metadata.store, "main")
 })
 
 test("getPostalTemplateExample covers all built-in templates", () => {
@@ -136,8 +146,7 @@ test("getPostalTemplateExample covers all built-in templates", () => {
   for (const template of templateNames) {
     const example = getPostalTemplateExample(template)
     assert.equal(example.value, template)
-    assert.equal(typeof example.workflow_event, "string")
-    assert.equal(typeof example.workflow_run_id, "string")
+    assert.equal(typeof example.trigger_type, "string")
     assert.equal(typeof example.to, "string")
     assert.equal(typeof example.from, "string")
     assert.equal(typeof example.from_name, "string")

@@ -11,7 +11,7 @@ import {
 const rejectsIncompleteContent = (error: unknown) =>
   error instanceof MedusaError &&
   error.type === MedusaError.Types.INVALID_DATA &&
-  /requires a subject and an html or text body/.test(error.message)
+  /requires content\.subject and content\.html or content\.text/.test(error.message)
 
 test("resolvePostalTemplate never substitutes example content for a missing body", () => {
   // A known template name with no content used to send its demo stub, with

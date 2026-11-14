@@ -86,7 +86,6 @@ test("a full form becomes a payload the strict server schema accepts", () => {
     bcc: "",
     headers: '{"X-Campaign": "smoke"}',
     custom_args: '{"order_id": "order_1"}',
-    metadata: "{}",
   }
 
   assert.equal(schemaFor(false).safeParse(values).success, true)
@@ -97,7 +96,8 @@ test("a full form becomes a payload the strict server schema accepts", () => {
   assert.deepEqual(payload.cc, ["boss@example.com"])
   assert.equal(payload.bcc, undefined)
   assert.deepEqual(payload.headers, { "X-Campaign": "smoke" })
-  assert.equal(payload.metadata, undefined)
+  assert.deepEqual(payload.custom_args, { order_id: "order_1" })
+  assert.equal("metadata" in payload, false)
   assert.equal(postalSendTestSchema.safeParse(payload).success, true)
 })
 
@@ -115,15 +115,14 @@ test("invalid lists and JSON are reported on their own field", () => {
     ...getEmptySendTestValues("welcome"),
     cc: "not-an-address",
     headers: '{"X-Count": 1}',
-    custom_args: "[1, 2]",
-    metadata: "{oops",
+    custom_args: "{oops",
   }
   const result = schemaFor(true).safeParse(invalid)
 
   assert.equal(result.success, false)
   assert.deepEqual(
     result.error?.issues.map((issue) => `${issue.path.join(".")}:${issue.message}`).sort(),
-    ["cc:emailList", "custom_args:jsonObject", "headers:headers", "metadata:jsonObject"]
+    ["cc:emailList", "custom_args:jsonObject", "headers:headers"]
   )
 })
 

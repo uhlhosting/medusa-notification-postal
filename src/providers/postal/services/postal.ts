@@ -78,21 +78,23 @@ type PostalSendPayload = {
   }>
 }
 
-type PostalNotificationProviderData = {
-  from?: string
-  from_name?: string
-  reply_to?: string
-  subject?: string
-  html?: string
-  text?: string
+/**
+ * The Postal extras a notification may carry in `provider_data`. Everything
+ * else travels in Medusa's own notification fields: the recipient in `to`,
+ * the sender in `from`, the message in `content` and files in `attachments`.
+ */
+export type PostalProviderData = {
   cc?: string | string[]
   bcc?: string | string[]
+  reply_to?: string
+  from_name?: string
   headers?: Record<string, string>
   custom_args?: Record<string, unknown>
-  metadata?: Record<string, unknown>
-  workflow_event?: string
-  workflow_run_id?: string
 }
+
+// Read from provider_data until 2.x. A leftover field fails the send with a
+// pointer to the upgrade notes instead of surfacing as "missing content".
+const REMOVED_PROVIDER_DATA_FIELDS = ["subject", "html", "text", "from"] as const
 
 const POSTAL_DEFAULT_TIMEOUT_MS = 10000
 const POSTAL_MIN_TIMEOUT_MS = 1000
@@ -388,9 +390,19 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       )
     }
 
+    // A per-message sender wins over the configured one. It goes into the
+    // From header as it is, so it must be one plain address.
+    const from = notification.from?.trim() || undefined
+    if (from && !isSingleEmailAddress(from)) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Postal notification 'from' must be a single plain email address"
+      )
+    }
+
     const sender = resolvePostalSender(
       {
-        from: providerData.from || notification.from || undefined,
+        from,
         from_name: providerData.from_name,
         reply_to: providerData.reply_to,
       },
@@ -406,7 +418,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       this.logWarning(
         `Postal notification reply_to is not a single plain email address and was dropped template=${
           notification.template || "default"
-        } run_id=${providerData.workflow_run_id || "none"}`
+        }`
       )
     }
 
@@ -418,9 +430,9 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     }
 
     const template = resolvePostalTemplate(notification.template, {
-      subject: content?.subject || providerData.subject,
-      html: content?.html || providerData.html,
-      text: content?.text || providerData.text,
+      subject: content.subject,
+      html: content.html,
+      text: content.text,
     })
 
     const sandbox = this.applySandbox({ to, cc, bcc })
@@ -441,9 +453,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     this.logger_.info(
       `Postal notification send started template=${
         template.template_name || "default"
-      } recipients=${payload.to.length} event=${
-        providerData.workflow_event || "none"
-      } run_id=${providerData.workflow_run_id || "none"}`
+      } recipients=${payload.to.length}`
     )
 
     return await this.sendViaApi(payload)
@@ -579,7 +589,14 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
           throw new MedusaError(MedusaError.Types.NOT_FOUND, "Postal message was not found")
         }
         if (!response.ok || body?.status === "error" || !accepts(data)) {
-          throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `Postal API request failed (HTTP ${response.status})`)
+          // Postal reports most rejections as HTTP 200 with an error code
+          // (UnauthenticatedFromAddress, NoRecipients). Only the code is
+          // named: the provider's message can echo addresses.
+          const code =
+            isPostalApiObject(data) && typeof data.code === "string" && /^[A-Za-z0-9_]{1,64}$/.test(data.code)
+              ? `, ${data.code}`
+              : ""
+          throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `Postal API request failed (HTTP ${response.status}${code})`)
         }
         return data
       })()])
@@ -592,13 +609,23 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     }
   }
 
-  // Transport input comes from provider_data only (invariant 2). `data` holds
-  // template variables, which are stored and shown to every Admin user with
-  // notification access, so it must never steer headers, sender or recipients.
+  // The Postal extras come from provider_data only (invariant 2). `data` holds
+  // the caller's template variables and is never read: rendering is the
+  // caller's job, and `data` must never steer headers, sender or recipients.
   private resolveProviderData(
     notification: ProviderSendNotificationDTO
-  ): PostalNotificationProviderData {
-    return (notification.provider_data ?? {}) as PostalNotificationProviderData
+  ): PostalProviderData {
+    const providerData = notification.provider_data ?? {}
+    const removed = REMOVED_PROVIDER_DATA_FIELDS.filter(
+      (field) => providerData[field] !== undefined && providerData[field] !== null
+    )
+    if (removed.length) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        `Postal provider_data no longer carries ${removed.join(", ")}. Since 3.0.0 pass subject, html and text in the notification's 'content' field and the sender in 'from' (README, "3.0.0 upgrade")`
+      )
+    }
+    return providerData as PostalProviderData
   }
 
   // Allowed header name prefixes/exact names forwarded to Postal.
@@ -802,7 +829,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     sender: { from: string; reply_to?: string }
     template: { template_name?: string; subject: string; html?: string; text?: string }
     attachments: Attachment[] | null | undefined
-    providerData: PostalNotificationProviderData
+    providerData: PostalProviderData
     sandboxHeaders?: Record<string, string>
   }): PostalSendPayload {
     PostalNotificationService.assertNoHeaderInjection(input.sender.from, "sender address")
@@ -817,9 +844,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     const filteredInputHeaders = this.checkReplyToHeaders(
       this.filterHeaders(input.providerData.headers),
       input.sender.reply_to,
-      `template=${input.template.template_name || "default"} run_id=${
-        input.providerData.workflow_run_id || "none"
-      }`
+      `template=${input.template.template_name || "default"}`
     )
     const filteredCustomArgHeaders = this.filterHeaders(customArgHeaders)
     const replyToHeader: Record<string, string> =
@@ -895,19 +920,23 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       return undefined
     }
 
-    return attachments
-      .map((attachment) => {
-        if (!attachment?.filename || !attachment?.content) {
-          return null
-        }
+    // `content` is the base64 string Postal's send/message expects in `data`.
+    // Postal has no inline (cid) attachments, so `disposition` and `id` are
+    // not forwarded.
+    return attachments.map((attachment) => {
+      if (!attachment?.filename || !attachment?.content) {
+        throw new MedusaError(
+          MedusaError.Types.INVALID_DATA,
+          "Postal notification attachments require a filename and content"
+        )
+      }
 
-        return {
-          name: attachment.filename,
-          content_type: attachment.content_type || "application/octet-stream",
-          data: attachment.content,
-        }
-      })
-      .filter(Boolean) as NonNullable<PostalSendPayload["attachments"]>
+      return {
+        name: attachment.filename,
+        content_type: attachment.content_type || "application/octet-stream",
+        data: attachment.content,
+      }
+    })
   }
 
   getHealthSnapshot() {

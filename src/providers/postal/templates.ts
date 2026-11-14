@@ -128,7 +128,7 @@ export const resolvePostalTemplate = (
   if (!subject || (!html && !providedText)) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
-      "Postal notification requires a subject and an html or text body in content or provider_data"
+      "Postal notification requires content.subject and content.html or content.text"
     )
   }
 

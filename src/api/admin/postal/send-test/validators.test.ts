@@ -2,14 +2,22 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { postalSendTestSchema } from "./validators"
 
-test("Postal test schema accepts workflow metadata values", () => {
+test("Postal test schema accepts custom argument values", () => {
   const result = postalSendTestSchema.safeParse({
     to: ["recipient@example.com"],
     subject: "Delivery test",
-    metadata: { attempt: 2, preview: true },
+    custom_args: { attempt: 2, preview: true },
   })
 
   assert.equal(result.success, true)
+})
+
+test("Postal test schema rejects the removed metadata field", () => {
+  // Removed in 3.0.0: it was stored but never sent to Postal.
+  assert.equal(
+    postalSendTestSchema.safeParse({ metadata: { attempt: 2 } }).success,
+    false
+  )
 })
 
 test("Postal test schema allows workflow recipient and content fallbacks", () => {

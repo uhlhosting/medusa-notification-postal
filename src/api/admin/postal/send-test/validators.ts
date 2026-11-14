@@ -32,7 +32,6 @@ export const postalSendTestSchema = z
       .record(z.string().max(MAX_HEADER_KEY), z.string().max(MAX_HEADER_VAL))
       .optional(),
     custom_args: z.record(z.string().max(MAX_NAME), z.unknown()).optional(),
-    metadata: z.record(z.string().max(MAX_NAME), z.unknown()).optional(),
   })
   .strict()
 
