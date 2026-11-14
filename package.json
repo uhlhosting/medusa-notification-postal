@@ -105,7 +105,7 @@
     "@swc/jest": "^0.2.39",
     "@tanstack/react-query": "5.64.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "20.19.43",
+    "@types/node": "22.20.5",
     "@types/react": "18.3.31",
     "@typescript-eslint/eslint-plugin": "^8.69.0",
     "@typescript-eslint/parser": "^8.70.0",

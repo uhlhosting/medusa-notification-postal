@@ -1,7 +1,7 @@
 const { medusaIntegrationTestRunner } = require("@medusajs/test-utils")
 const { Modules, ContainerRegistrationKeys, generateJwtToken } = require("@medusajs/framework/utils")
 jest.setTimeout(120000)
-medusaIntegrationTestRunner({ inApp: true, dbName: "postal_packed_boot_" + process.env.POSTAL_BOOT_CASE, testSuite: ({ getContainer, api }) => {
+medusaIntegrationTestRunner({ dbName: "postal_packed_boot_" + process.env.POSTAL_BOOT_CASE, testSuite: ({ getContainer, api }) => {
   it("applies only the validated persisted boot revision through the installed provider", async () => {
     const container = getContainer()
     const settings = container.resolve("postalPlugin")
