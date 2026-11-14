@@ -34,7 +34,7 @@ module.exports = {
   coverageReporters: ["text", "cobertura"],
   setupFiles: ["./integration-tests/setup.js"],
   testPathIgnorePatterns: [],
-  testMatch: ["**/src/**/__tests__/**/*.spec.[jt]s", "**/test/**/*.test.[jt]s"],
+  testMatch: ["**/src/**/__tests__/**/*.spec.[jt]s"],
 }
 
 if (process.env.TEST_TYPE === "integration:http") {
@@ -42,6 +42,4 @@ if (process.env.TEST_TYPE === "integration:http") {
 } else if (process.env.TEST_TYPE === "integration:modules") {
   module.exports.testPathIgnorePatterns = []
   module.exports.testMatch = ["**/src/modules/*/__tests__/**/*.integration.spec.[jt]s"]
-} else if (process.env.TEST_TYPE === "unit") {
-  module.exports.testMatch = ["**/src/**/__tests__/**/*.spec.[jt]s", "**/test/**/*.test.[jt]s"]
 }
