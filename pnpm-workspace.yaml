@@ -1,5 +1,8 @@
 packages:
   - "."
+# pnpm 11 ignores engine-strict in .npmrc; this is the setting that makes an
+# install on a Node outside engines.node (>=22.22.0, Medusa's floor) fail.
+engineStrict: true
 # pnpm quarantines releases younger than `minimumReleaseAge` (default 1440
 # minutes since v11) and needs each package's registry `time` metadata to do it.
 # @medusajs/* packuments carry thousands of preview/snapshot versions, so npmjs
