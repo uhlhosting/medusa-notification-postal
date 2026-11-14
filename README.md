@@ -239,7 +239,7 @@ Medusa stores `data` **and** `provider_data` on the notification row, and both a
 
 Medusa deduplicates by `idempotency_key`, which is unique per notification row: a key whose row is `success` or `pending` is skipped and not returned. Build one key per recipient and occasion, for example `order-placed:<order id>`. Do not reuse one key for several recipients, and include an attempt or date part when the same mail may legitimately go out again later. A key only deduplicates while its row exists (see `notification_retention_days`).
 
-Do not retry a failed notification with the same key. With Medusa 2.22.x a key whose row is `failure` is handed to the provider again, so the mail can go out, but `createNotifications` then throws `not_found` and the row stays `failure`; every further call with that key sends another copy and throws again. (This is read from the Notification module's code, `@medusajs/notification` 2.22.6.) For a deliberate retry use a new key, for example with a new attempt part.
+Do not retry a failed notification with the same key. With Medusa 2.22.x a key whose row is `failure` is handed to the provider again, so the mail can go out, but `createNotifications` then throws `not_found` and the row stays `failure`; every further call with that key sends another copy and throws again. (This is read from the Notification module's code, `@medusajs/notification` 2.22.7.) For a deliberate retry use a new key, for example with a new attempt part.
 
 ### product.created
 
@@ -807,7 +807,7 @@ Also new:
 
 ## Production migration
 
-Medusa 2.22.6/UI 4.2.13 and the callback replay/publication migration are required. See [migration and deployment gates](docs/production-readiness-migration.md) before upgrading server/worker processes.
+Medusa 2.22.7/UI 4.2.14 and the callback replay/publication migration are required. See [migration and deployment gates](docs/production-readiness-migration.md) before upgrading server/worker processes.
 
 ### 2.0.0 upgrade notes: native module, provider and job behaviour
 
@@ -832,4 +832,4 @@ These changes affect callers:
 - **The webhook acknowledgement changed.** `POST /postal/webhooks/:token` answers `202` with `{ event: { id, event_type, status } }`, or `{ ignored: true }` for callbacks that are not recorded. A present but mistyped envelope key (`event`, `uuid`, `timestamp`, `payload`) is rejected with `400`.
 - **New `GET /admin/postal/notifications`.** See [Admin API](#admin-api).
 - **The admin pages moved to Settings.** The top-level **Postal** sidebar entry (`/postal`) and the legacy `/plugin-settings/postal` redirect are gone; there are no redirects, so update bookmarks. Settings are at `/settings/postal`, activity at `/settings/postal/activity` (see [Admin pages](#admin-pages)). The admin translations moved into their own `postal` namespace; projects that overrode the former `postal.*` keys in the `translation` namespace must move their overrides.
-- **New admin peer dependencies.** `@medusajs/dashboard` (`2.22.6`), `react-hook-form` (`7.83.0`) and `@hookform/resolvers` (`6.0.0`), the versions the dashboard ships. pnpm projects should extend their hoist pattern and pins as described in [Admin extension and package managers](#admin-extension-and-package-managers).
+- **New admin peer dependencies.** `@medusajs/dashboard` (`2.22.7`), `react-hook-form` (`7.83.0`) and `@hookform/resolvers` (`6.0.0`), the versions the dashboard ships. pnpm projects should extend their hoist pattern and pins as described in [Admin extension and package managers](#admin-extension-and-package-managers).
