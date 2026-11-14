@@ -47,10 +47,9 @@ export type PostalTemplateExample = PostalTemplatePreview & {
   cc: string[]
   bcc: string[]
   headers: Record<string, string>
-  workflow_event: string
-  workflow_run_id: string
+  /** The event the notification answers, as stored in `trigger_type`. */
+  trigger_type: string
   custom_args: Record<string, string>
-  metadata: Record<string, string>
 }
 
 const TEST_TO = "recipient@example.com"
@@ -467,13 +466,9 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       headers: {
         "X-Trace-Id": "trace_default",
       },
-      workflow_event: "postal.example.default",
-      workflow_run_id: "wf_example_default",
+      trigger_type: "postal.example.default",
       custom_args: {
         example: "default",
-      },
-      metadata: {
-        audience: "customer",
       },
     },
     "postal-test": {
@@ -486,13 +481,9 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       headers: {
         "X-Trace-Id": "trace_postal_test",
       },
-      workflow_event: "postal.example.test",
-      workflow_run_id: "wf_example_postal_test",
+      trigger_type: "postal.example.test",
       custom_args: {
         example: "postal-test",
-      },
-      metadata: {
-        audience: "operator",
       },
     },
     "postal-admin-test": {
@@ -505,13 +496,9 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       headers: {
         "X-Trace-Id": "trace_admin_test",
       },
-      workflow_event: "postal.example.admin_test",
-      workflow_run_id: "wf_example_admin_test",
+      trigger_type: "postal.admin.test_send",
       custom_args: {
         example: "postal-admin-test",
-      },
-      metadata: {
-        audience: "operator",
       },
     },
     "order-placed": {
@@ -524,13 +511,9 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       headers: {
         "X-Order-Id": "ord_123",
       },
-      workflow_event: "order.placed",
-      workflow_run_id: "wf_example_order_placed",
+      trigger_type: "order.placed",
       custom_args: {
         order_id: "ord_123",
-      },
-      metadata: {
-        store: "main",
       },
     },
     "admin-invite": {
@@ -543,13 +526,9 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       headers: {
         "X-Invite-Flow": "admin-invite",
       },
-      workflow_event: "invite.created",
-      workflow_run_id: "wf_example_admin_invite",
+      trigger_type: "invite.created",
       custom_args: {
         invite_id: "invite_123",
-      },
-      metadata: {
-        audience: "admin",
       },
     },
     "password-reset": {
@@ -562,13 +541,9 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       headers: {
         "X-Reset-Flow": "password-reset",
       },
-      workflow_event: "customer.password_reset",
-      workflow_run_id: "wf_example_password_reset",
+      trigger_type: "auth.password_reset",
       custom_args: {
-        reset_token: "token_123",
-      },
-      metadata: {
-        store: "main",
+        flow: "password-reset",
       },
     },
     "email-verification": {
@@ -581,13 +556,9 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       headers: {
         "X-Verification-Flow": "email-verification",
       },
-      workflow_event: "customer.email_verification",
-      workflow_run_id: "wf_example_email_verification",
+      trigger_type: "auth.verification_requested",
       custom_args: {
-        verification_token: "token_456",
-      },
-      metadata: {
-        store: "main",
+        flow: "email-verification",
       },
     },
     welcome: {
@@ -600,13 +571,9 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       headers: {
         "X-Welcome-Campaign": "default",
       },
-      workflow_event: "customer.welcome",
-      workflow_run_id: "wf_example_welcome",
+      trigger_type: "user.created",
       custom_args: {
         segment: "new-customer",
-      },
-      metadata: {
-        store: "main",
       },
     },
     "abandoned-cart": {
@@ -617,13 +584,11 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       cc: [],
       bcc: [],
       headers: {},
-      workflow_event: "cart.abandoned",
-      workflow_run_id: "wf_example_abandoned_cart",
+      // Not a Medusa event: abandoned carts are found by a scheduled job in
+      // the project, which names its own trigger.
+      trigger_type: "cart.abandoned",
       custom_args: {
         cart_id: "cart_123",
-      },
-      metadata: {
-        store: "main",
       },
     },
     "restock-available": {
@@ -634,13 +599,10 @@ const POSTAL_TEMPLATE_EXAMPLES: Record<
       cc: [],
       bcc: [],
       headers: {},
-      workflow_event: "restock.available",
-      workflow_run_id: "wf_example_restock_available",
+      // Not a Medusa event: emitted by a project workflow.
+      trigger_type: "restock.available",
       custom_args: {
         product_id: "prod_123",
-      },
-      metadata: {
-        store: "main",
       },
     },
 }

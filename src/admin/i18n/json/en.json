@@ -59,6 +59,7 @@
     "submit": "Send",
     "loadExample": "Load example content",
     "toast": "Postal accepted the test e-mail for {{to}}.",
+    "toastExecution": "The workflow execution {{id}} is kept for seven days under Settings > Workflows.",
     "tabs": {
       "message": "Message",
       "advanced": "Advanced"
@@ -74,8 +75,7 @@
       "cc": "CC",
       "bcc": "BCC",
       "headers": "Headers (JSON)",
-      "customArgs": "Custom arguments (JSON)",
-      "metadata": "Metadata (JSON)"
+      "customArgs": "Custom arguments (JSON)"
     },
     "hints": {
       "template": "Recorded with the e-mail. Without your own content the template's example is sent.",
@@ -122,9 +122,9 @@
       "heading": "No templates match",
       "description": "Clear the search or the filter to see every template."
     },
-    "workflowTip": {
-      "label": "Workflow tracking",
-      "body": "Set <0>provider_data.workflow_event</0> and <1>provider_data.workflow_run_id</1> when you send through Medusa's notification steps, so every e-mail can be traced back to its workflow."
+    "sendTip": {
+      "label": "Sending notifications",
+      "body": "Send through Medusa's Notification module with the message in <0>content</0> and the event name in <1>trigger_type</1>. The templates here are previews and test fixtures; the provider never renders them for you."
     },
     "items": {
       "default": {

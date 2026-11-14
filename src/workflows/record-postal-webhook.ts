@@ -17,14 +17,16 @@ export type RecordPostalWebhookWorkflowInput = PreparedPostalWebhook
 /**
  * Records a Postal callback, then publishes it on the event bus. A replayed
  * callback re-attempts publication, so callback retries recover a failed
- * emission (invariant 15).
+ * emission (invariant 15). The execution is stored for seven days, which is
+ * why its input is metadata only. It must never be declared `idempotent`: a
+ * replay has to run again.
  */
 export const recordPostalWebhookWorkflow: ReturnWorkflow<
   RecordPostalWebhookWorkflowInput,
   RecordedPostalWebhookEvent | null,
   []
 > = createWorkflow(
-  "record-postal-webhook",
+  { name: "record-postal-webhook", store: true, retentionTime: 604800 },
   function (payload: RecordPostalWebhookWorkflowInput) {
     const event = recordPostalWebhookEventStep(payload)
 

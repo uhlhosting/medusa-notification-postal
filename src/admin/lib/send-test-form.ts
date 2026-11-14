@@ -123,9 +123,6 @@ export const createPostalSendTestFormSchema = (
     custom_args: z
       .string()
       .refine((value) => parseJsonObject(value) !== null, messages.jsonObject),
-    metadata: z
-      .string()
-      .refine((value) => parseJsonObject(value) !== null, messages.jsonObject),
   })
 }
 
@@ -147,7 +144,6 @@ export const getEmptySendTestValues = (
   bcc: "",
   headers: "",
   custom_args: "",
-  metadata: "",
 })
 
 const optional = (value: string) => value.trim() || undefined
@@ -193,5 +189,4 @@ export const toPostalSendTestPayload = (
   bcc: toList(values.bcc),
   headers: toObject(values.headers) as Record<string, string> | undefined,
   custom_args: toObject(values.custom_args),
-  metadata: toObject(values.metadata),
 })

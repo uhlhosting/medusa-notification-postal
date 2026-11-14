@@ -18,7 +18,7 @@ import {
   type PostalTemplateName,
 } from "../../../lib/postal-template-examples"
 import {
-  POSTAL_PROVIDER_DATA_FIELDS,
+  POSTAL_NOTIFICATION_FIELDS,
   POSTAL_TEMPLATE_REFERENCE,
 } from "../../lib/template-reference"
 
@@ -55,26 +55,31 @@ export const TemplatePreview = ({ template }: TemplatePreviewProps) => {
   const preview = useMemo(() => getPostalTemplatePreview(template), [template])
   const label = t(`templates.items.${template}.label`)
 
-  // The example reads as a payload contract, not as someone's saved values:
-  // the operator-specific fields are left blank.
+  // The example is a notification as a caller passes it to Medusa's
+  // Notification module. It reads as a payload contract, not as someone's
+  // saved values: the operator-specific fields are left blank.
   const exampleJson = useMemo(() => {
     const example = getPostalTemplateExample(template)
 
     return JSON.stringify(
       {
         to: "",
-        subject: example.subject,
-        html: example.html,
-        text: example.text,
-        workflow_event: example.workflow_event,
-        workflow_run_id: example.workflow_run_id,
-        from_name: "",
-        reply_to: "",
-        cc: [],
-        bcc: [],
-        headers: {},
-        custom_args: {},
-        metadata: {},
+        channel: "email",
+        template,
+        trigger_type: example.trigger_type,
+        content: {
+          subject: example.subject,
+          html: example.html,
+          text: example.text,
+        },
+        provider_data: {
+          from_name: "",
+          reply_to: "",
+          cc: [],
+          bcc: [],
+          headers: {},
+          custom_args: {},
+        },
       },
       null,
       2
@@ -135,11 +140,11 @@ export const TemplatePreview = ({ template }: TemplatePreviewProps) => {
           />
           <SectionRow
             title={t("template.fields.required")}
-            value={<FieldList fields={POSTAL_PROVIDER_DATA_FIELDS.required} />}
+            value={<FieldList fields={POSTAL_NOTIFICATION_FIELDS.required} />}
           />
           <SectionRow
             title={t("template.fields.optional")}
-            value={<FieldList fields={POSTAL_PROVIDER_DATA_FIELDS.optional} />}
+            value={<FieldList fields={POSTAL_NOTIFICATION_FIELDS.optional} />}
           />
           <div className="px-6 py-4">
             <Tabs defaultValue="rendered">

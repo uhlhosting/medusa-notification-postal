@@ -84,8 +84,8 @@ export type AdminPostalWebhookUrlResponse = {
 }
 
 export type AdminPostalSendTestResponse = {
-  /** The workflow transaction id, also the send's `workflow_run_id`. */
-  workflow_run_id: string
+  /** The transaction id of the stored `send-postal-test` execution. */
+  transaction_id: string
   /** The recipients as the caller sent them, or the resolved ones. */
   to: string | string[]
   delivery: {

@@ -148,8 +148,10 @@ export const SendTestForm = ({ settings, initialTemplate }: SendTestFormProps) =
 
   const handleSubmit = form.handleSubmit(async (values) => {
     await mutateAsync(toPostalSendTestPayload(values), {
-      onSuccess: ({ delivery }) => {
-        toast.success(t("sendTest.toast", { to: delivery.to.join(", ") }))
+      onSuccess: ({ delivery, transaction_id }) => {
+        toast.success(t("sendTest.toast", { to: delivery.to.join(", ") }), {
+          description: t("sendTest.toastExecution", { id: transaction_id }),
+        })
         handleSuccess()
       },
       onError: (error) => {
@@ -190,7 +192,7 @@ export const SendTestForm = ({ settings, initialTemplate }: SendTestFormProps) =
   )
 
   const textareaField = (
-    name: "text" | "html" | "headers" | "custom_args" | "metadata",
+    name: "text" | "html" | "headers" | "custom_args",
     label: string,
     options: { hint?: string; placeholder?: string; rows?: number } = {}
   ) => (
@@ -311,7 +313,6 @@ export const SendTestForm = ({ settings, initialTemplate }: SendTestFormProps) =
                   hint: t("sendTest.hints.headers"),
                 })}
                 {textareaField("custom_args", t("sendTest.fields.customArgs"))}
-                {textareaField("metadata", t("sendTest.fields.metadata"))}
               </Tabs.Content>
             </Tabs>
           </div>

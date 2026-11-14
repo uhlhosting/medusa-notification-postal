@@ -4,7 +4,10 @@ import {
   WorkflowResponse,
   type ReturnWorkflow,
 } from "@medusajs/framework/workflows-sdk"
-import { useQueryGraphStep } from "@medusajs/medusa/core-flows"
+import {
+  sendNotificationsStep,
+  useQueryGraphStep,
+} from "@medusajs/medusa/core-flows"
 import { POSTAL_SETTINGS_ID } from "../modules/postal/constants"
 import {
   getEffectivePostalSettings,
@@ -12,17 +15,22 @@ import {
   type PostalPublicSettingsSnapshot,
 } from "../modules/postal/settings"
 import type { PostalAdminTestBody } from "./postal-test-payload"
-import {
-  sendPostalEmailWorkflow,
-  type PostalSentNotification,
-} from "./send-postal-email"
-import { buildPostalTestEmailInputStep } from "./steps/build-postal-test-email-input"
+import { buildPostalTestNotificationsStep } from "./steps/build-postal-test-notifications"
 import { validateModeRequirementsStep } from "./steps/validate-postal-mode"
 import { validateTestRecipientStep } from "./steps/validate-postal-test-recipient"
 
 export type SendPostalTestWorkflowInput = PostalAdminTestBody & {
-  /** Trace id stored as `workflow_run_id`; the route uses the transaction id. */
+  /** Keys the idempotency of the send; the route passes its transaction id. */
   run_id: string
+}
+
+export type PostalSentNotification = {
+  id: string
+  to: string
+  status: "pending" | "success" | "failure"
+  /** The Postal message id; null when Postal returned none. */
+  external_id: string | null
+  created_at: string
 }
 
 export type SendPostalTestWorkflowResult = {
@@ -35,22 +43,27 @@ export type SendPostalTestWorkflowResult = {
     delivered_at: string | null
   }
   notifications: PostalSentNotification[]
+  /**
+   * True when at least one recipient was skipped because a notification with
+   * the same idempotency key already exists (a retried or replayed run).
+   */
   deduplicated: boolean
   settings: PostalPublicSettingsSnapshot
 }
 
 /**
  * The only path for Admin test sends (invariant 5). It reads the effective
- * settings, validates them and the recipient, builds a complete test message
- * and sends it through `send-postal-email` as a nested workflow, so test
- * sends and programmatic sends share one delivery pipeline.
+ * settings, validates them and the recipient, builds one complete
+ * notification per recipient and sends them with Medusa's own
+ * `sendNotificationsStep`. The execution is stored for seven days, so a test
+ * send can be inspected in Settings > Workflows.
  */
 export const sendPostalTestWorkflow: ReturnWorkflow<
   SendPostalTestWorkflowInput,
   SendPostalTestWorkflowResult,
   []
 > = createWorkflow(
-  "send-postal-test",
+  { name: "send-postal-test", store: true, retentionTime: 604800 },
   function (input: SendPostalTestWorkflowInput) {
     const { data: settingRows } = useQueryGraphStep({
       entity: "postal_setting",
@@ -72,28 +85,33 @@ export const sendPostalTestWorkflow: ReturnWorkflow<
       from: validatedSettings.from,
     })
 
-    const emailInput = buildPostalTestEmailInputStep({
+    const notifications = buildPostalTestNotificationsStep({
       body: input,
-      from: validatedSettings.from,
       to,
       run_id: input.run_id,
     })
 
-    const sent = sendPostalEmailWorkflow.runAsStep({ input: emailInput })
+    const sent = sendNotificationsStep(notifications)
 
     const result = transform(
-      { sent, emailInput, to, validatedSettings },
+      { sent, notifications, to, validatedSettings },
       (data) => {
-        const first = data.sent.notifications[0]
+        const rows = data.sent.map((notification) => ({
+          id: notification.id,
+          to: notification.to,
+          status: notification.status,
+          external_id: notification.external_id ?? null,
+          created_at: new Date(notification.created_at).toISOString(),
+        }))
         return {
           delivery: {
-            id: first?.id ?? null,
+            id: rows[0]?.id ?? null,
             to: data.to,
-            subject: data.emailInput.provider_data.subject,
-            delivered_at: first?.created_at ?? null,
+            subject: data.notifications[0].content?.subject ?? "",
+            delivered_at: rows[0]?.created_at ?? null,
           },
-          notifications: data.sent.notifications,
-          deduplicated: data.sent.deduplicated,
+          notifications: rows,
+          deduplicated: rows.length < data.notifications.length,
           settings: data.validatedSettings,
         }
       }

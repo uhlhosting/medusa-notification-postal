@@ -2,40 +2,55 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { MedusaError } from "@medusajs/framework/utils"
 import {
-  buildPostalAdminTestEmailInput,
+  buildPostalTestNotifications,
   POSTAL_ADMIN_TEST_EVENT,
 } from "./postal-test-payload"
 
 const base = {
-  from: "no-reply@example.com",
   to: ["admin@example.com"],
   run_id: "postaltest_1",
 }
 
+const providerDataOf = (notification: { provider_data?: unknown }) =>
+  notification.provider_data as Record<string, any>
+
 test("a test without a body sends the selected template's example", () => {
-  const input = buildPostalAdminTestEmailInput({
+  const [notification, ...rest] = buildPostalTestNotifications({
     ...base,
     body: { template: "order-placed", subject: "", html: "", text: "" },
   })
 
-  assert.equal(input.template, "order-placed")
-  assert.deepEqual(input.to, ["admin@example.com"])
-  assert.equal(input.from, "no-reply@example.com")
-  assert.equal(input.provider_data.from, "no-reply@example.com")
-  assert.equal(input.provider_data.subject, "Order confirmation")
-  assert.match(input.provider_data.html || "", /Thanks for your order/)
-  assert.match(input.provider_data.text || "", /We have received your order/)
-  assert.equal(input.provider_data.reply_to, undefined)
-  assert.equal(input.provider_data.cc, undefined)
-  assert.equal(input.provider_data.workflow_event, POSTAL_ADMIN_TEST_EVENT)
-  assert.equal(input.provider_data.workflow_run_id, "postaltest_1")
-  assert.deepEqual(input.provider_data.headers, {})
-  assert.deepEqual(input.provider_data.custom_args, {})
-  assert.deepEqual(input.provider_data.metadata, {})
+  assert.equal(rest.length, 0)
+  assert.equal(notification.to, "admin@example.com")
+  assert.equal(notification.channel, "email")
+  assert.equal(notification.template, "order-placed")
+  assert.equal(notification.trigger_type, POSTAL_ADMIN_TEST_EVENT)
+  assert.equal(
+    notification.idempotency_key,
+    "postal:test:postaltest_1:order-placed:admin@example.com"
+  )
+  assert.equal(notification.content?.subject, "Order confirmation")
+  assert.match(notification.content?.html || "", /Thanks for your order/)
+  assert.match(notification.content?.text || "", /We have received your order/)
+  // Rendering is the caller's job: nothing is passed as template variables.
+  assert.equal(notification.data, undefined)
+  // Only the Postal extras travel in provider_data.
+  assert.deepEqual(Object.keys(providerDataOf(notification)).sort(), [
+    "bcc",
+    "cc",
+    "custom_args",
+    "from_name",
+    "headers",
+    "reply_to",
+  ])
+  assert.equal(providerDataOf(notification).reply_to, undefined)
+  assert.equal(providerDataOf(notification).cc, undefined)
+  assert.deepEqual(providerDataOf(notification).headers, {})
+  assert.deepEqual(providerDataOf(notification).custom_args, {})
 })
 
 test("explicit fields are preserved", () => {
-  const input = buildPostalAdminTestEmailInput({
+  const [notification] = buildPostalTestNotifications({
     ...base,
     body: {
       template: "postal-admin-test",
@@ -48,25 +63,42 @@ test("explicit fields are preserved", () => {
       bcc: "audit@example.com",
       headers: { "X-Trace-Id": "trace_123" },
       custom_args: { custom: "value" },
-      metadata: { scope: "unit-test" },
     },
   })
 
-  const data = input.provider_data
-  assert.equal(data.from_name, "Ops Admin")
-  assert.equal(data.reply_to, "reply@example.com")
-  assert.equal(data.subject, "Custom subject")
-  assert.equal(data.html, "<p>Custom</p>")
-  assert.equal(data.text, "Custom text")
-  assert.deepEqual(data.cc, ["copy@example.com"])
-  assert.equal(data.bcc, "audit@example.com")
-  assert.equal(data.headers?.["X-Trace-Id"], "trace_123")
-  assert.equal(data.custom_args?.custom, "value")
-  assert.equal(data.metadata?.scope, "unit-test")
+  assert.deepEqual(notification.content, {
+    subject: "Custom subject",
+    html: "<p>Custom</p>",
+    text: "Custom text",
+  })
+  assert.deepEqual(providerDataOf(notification), {
+    from_name: "Ops Admin",
+    reply_to: "reply@example.com",
+    cc: ["copy@example.com"],
+    bcc: "audit@example.com",
+    headers: { "X-Trace-Id": "trace_123" },
+    custom_args: { custom: "value" },
+  })
+})
+
+test("every recipient gets its own notification and idempotency key", () => {
+  const notifications = buildPostalTestNotifications({
+    to: ["a@example.com", "b@example.com"],
+    run_id: "postaltest_2",
+    body: { template: "welcome" },
+  })
+
+  assert.deepEqual(
+    notifications.map((notification) => [notification.to, notification.idempotency_key]),
+    [
+      ["a@example.com", "postal:test:postaltest_2:welcome:a@example.com"],
+      ["b@example.com", "postal:test:postaltest_2:welcome:b@example.com"],
+    ]
+  )
 })
 
 test("a blank template falls back to the admin test message and lists are trimmed", () => {
-  const input = buildPostalAdminTestEmailInput({
+  const [notification] = buildPostalTestNotifications({
     ...base,
     body: {
       template: "   " as never,
@@ -75,16 +107,16 @@ test("a blank template falls back to the admin test message and lists are trimme
     },
   })
 
-  assert.equal(input.template, "postal-admin-test")
-  assert.equal(input.provider_data.subject, "Postal test from Medusa Admin")
-  assert.equal(input.provider_data.cc, "copy@example.com")
-  assert.deepEqual(input.provider_data.bcc, ["audit@example.com"])
+  assert.equal(notification.template, "postal-admin-test")
+  assert.equal(notification.content?.subject, "Postal test from Medusa Admin")
+  assert.equal(providerDataOf(notification).cc, "copy@example.com")
+  assert.deepEqual(providerDataOf(notification).bcc, ["audit@example.com"])
 })
 
 test("an unknown template name is INVALID_DATA, not a TypeError", () => {
   assert.throws(
     () =>
-      buildPostalAdminTestEmailInput({
+      buildPostalTestNotifications({
         ...base,
         body: { template: "custom-operator-template" as never },
       }),
@@ -96,33 +128,34 @@ test("an unknown template name is INVALID_DATA, not a TypeError", () => {
 })
 
 test("a custom text-only body is not mixed with the example html", () => {
-  const input = buildPostalAdminTestEmailInput({
+  const [notification] = buildPostalTestNotifications({
     ...base,
     body: { template: "order-placed", text: "Only text" },
   })
 
-  assert.equal(input.provider_data.text, "Only text")
-  assert.equal(input.provider_data.html, undefined)
+  assert.equal(notification.content?.text, "Only text")
+  assert.equal(notification.content?.html, undefined)
   // The subject is not a MIME alternative and still falls back on its own.
-  assert.equal(input.provider_data.subject, "Order confirmation")
+  assert.equal(notification.content?.subject, "Order confirmation")
 })
 
 test("a custom html-only body is not mixed with the example text", () => {
-  const input = buildPostalAdminTestEmailInput({
+  const [notification] = buildPostalTestNotifications({
     ...base,
     body: { template: "order-placed", html: "<p>Only html</p>", text: "  " },
   })
 
-  assert.equal(input.provider_data.html, "<p>Only html</p>")
-  assert.equal(input.provider_data.text, undefined)
+  assert.equal(notification.content?.html, "<p>Only html</p>")
+  assert.equal(notification.content?.text, undefined)
 })
 
 test("the sender is always the configured one", () => {
-  const input = buildPostalAdminTestEmailInput({
+  const [notification] = buildPostalTestNotifications({
     ...base,
     body: { from: "other@example.com" } as never,
   })
 
-  assert.equal(input.from, "no-reply@example.com")
-  assert.equal(input.provider_data.from, "no-reply@example.com")
+  // No per-message sender: the provider falls back to the configured one.
+  assert.equal(notification.from, undefined)
+  assert.equal("from" in providerDataOf(notification), false)
 })

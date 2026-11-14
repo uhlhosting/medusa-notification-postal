@@ -14,9 +14,10 @@ export const POST = async (
   res: MedusaResponse<AdminPostalSendTestResponse>
 ) => {
   const body = req.validatedBody
-  // One unique id for the workflow transaction and the trace metadata, so the
-  // send can be matched to its execution in Settings > Workflows and a fresh
-  // test is never deduplicated against an earlier one (invariant 16).
+  // One unique id for the workflow transaction and the idempotency keys, so
+  // the send can be matched to its stored execution in Settings > Workflows
+  // and a fresh test is never deduplicated against an earlier one
+  // (invariant 16).
   const runId = generateEntityId(undefined, "postaltest")
 
   const { result } = await sendPostalTestWorkflow(req.scope).run({
@@ -28,7 +29,7 @@ export const POST = async (
   })
 
   res.json({
-    workflow_run_id: runId,
+    transaction_id: runId,
     to: body.to ?? result.delivery.to,
     delivery: result.delivery,
   })

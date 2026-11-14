@@ -44,7 +44,7 @@ export const POSTAL_TEMPLATE_REFERENCE: Record<
   "postal-admin-test": {
     audience: "ops",
     source: "plugin",
-    events: ["admin.postal.test"],
+    events: ["postal.admin.test_send"],
   },
   "order-placed": {
     audience: "commerce",
@@ -59,17 +59,17 @@ export const POSTAL_TEMPLATE_REFERENCE: Record<
   "password-reset": {
     audience: "auth",
     source: "medusa",
-    events: ["customer.password_reset"],
+    events: ["auth.password_reset"],
   },
   "email-verification": {
     audience: "auth",
     source: "medusa",
-    events: ["customer.email_verification"],
+    events: ["auth.verification_requested"],
   },
   welcome: {
     audience: "commerce",
     source: "medusa",
-    events: ["customer.welcome"],
+    events: ["user.created"],
   },
   "abandoned-cart": {
     audience: "commerce",
@@ -84,21 +84,32 @@ export const POSTAL_TEMPLATE_REFERENCE: Record<
 }
 
 /**
- * The `provider_data` contract the provider enforces for every template
- * (AGENTS.md invariant 2). An inner list means "one of".
+ * The notification fields the provider reads, the same for every template
+ * (AGENTS.md invariant 2): Medusa's own fields plus the Postal extras in
+ * `provider_data`. An inner list means "one of".
  */
-export const POSTAL_PROVIDER_DATA_FIELDS = {
-  required: [["subject"], ["html", "text"]],
+export const POSTAL_NOTIFICATION_FIELDS = {
+  required: [
+    ["to"],
+    ["channel"],
+    ["content.subject"],
+    ["content.html", "content.text"],
+  ],
   optional: [
-    ["workflow_event"],
-    ["workflow_run_id"],
-    ["from_name"],
-    ["reply_to"],
-    ["cc"],
-    ["bcc"],
-    ["headers"],
-    ["custom_args"],
-    ["metadata"],
+    ["template"],
+    ["from"],
+    ["attachments"],
+    ["trigger_type"],
+    ["resource_type"],
+    ["resource_id"],
+    ["receiver_id"],
+    ["idempotency_key"],
+    ["provider_data.from_name"],
+    ["provider_data.reply_to"],
+    ["provider_data.cc"],
+    ["provider_data.bcc"],
+    ["provider_data.headers"],
+    ["provider_data.custom_args"],
   ],
 } as const satisfies Record<"required" | "optional", readonly (readonly string[])[]>
 

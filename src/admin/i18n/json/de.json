@@ -59,6 +59,7 @@
     "submit": "Senden",
     "loadExample": "Beispielinhalt laden",
     "toast": "Postal hat die Test-E-Mail für {{to}} angenommen.",
+    "toastExecution": "Die Workflow-Ausführung {{id}} bleibt sieben Tage lang unter Einstellungen > Workflows einsehbar.",
     "tabs": {
       "message": "Nachricht",
       "advanced": "Erweitert"
@@ -74,8 +75,7 @@
       "cc": "CC",
       "bcc": "BCC",
       "headers": "Header (JSON)",
-      "customArgs": "Benutzerdefinierte Argumente (JSON)",
-      "metadata": "Metadaten (JSON)"
+      "customArgs": "Benutzerdefinierte Argumente (JSON)"
     },
     "hints": {
       "template": "Wird mit der E-Mail gespeichert. Ohne eigenen Inhalt wird das Beispiel der Vorlage gesendet.",
@@ -122,9 +122,9 @@
       "heading": "Keine passenden Vorlagen",
       "description": "Setzen Sie die Suche oder den Filter zurück, um alle Vorlagen zu sehen."
     },
-    "workflowTip": {
-      "label": "Workflow-Nachverfolgung",
-      "body": "Setzen Sie <0>provider_data.workflow_event</0> und <1>provider_data.workflow_run_id</1>, wenn Sie über die Benachrichtigungsschritte von Medusa senden, damit sich jede E-Mail ihrem Workflow zuordnen lässt."
+    "sendTip": {
+      "label": "Benachrichtigungen senden",
+      "body": "Senden Sie über das Notification-Modul von Medusa mit der Nachricht in <0>content</0> und dem Ereignisnamen in <1>trigger_type</1>. Die Vorlagen hier sind Vorschauen und Testdaten; der Provider rendert sie nicht für Sie."
     },
     "items": {
       "default": {
