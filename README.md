@@ -1,5 +1,11 @@
 # @uhlhosting/medusa-notification-postal
 
+## Medusa compatibility
+
+This release targets Medusa 2.23.0, Medusa UI 4.3.0 and React 19.3.1.
+Admin extensions must be rebuilt with this dependency set. Development uses
+TypeScript 6.0.3 to satisfy Medusa UI's transitive type requirements.
+
 [![coverage](https://gitlab.uhlhost.net/uhlhosting/medusa-notification-postal/badges/main/coverage.svg?job=test)](https://gitlab.uhlhost.net/uhlhosting/medusa-notification-postal/-/jobs?scope=all&ref_type=branches&ref=main)
 
 A production-ready Postal notification provider for Medusa. Designed for reliable transactional email delivery through Postal's HTTP API, strong configuration validation, and native use through Medusa’s Notification Module: `createNotifications` and `sendNotificationsStep`, with no send workflow of its own.

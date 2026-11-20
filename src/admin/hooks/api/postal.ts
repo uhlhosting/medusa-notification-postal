@@ -102,12 +102,12 @@ export const useUpdatePostalSettings = (
         { method: "POST", body }
       ),
     ...options,
-    onSuccess: async (data, variables, context) => {
+    onSuccess: async (data, variables, onMutateResult, context) => {
       queryClient.setQueryData(postalSettingsQueryKeys.details(), data)
       await queryClient.invalidateQueries({
         queryKey: postalSettingsQueryKeys.all,
       })
-      await options?.onSuccess?.(data, variables, context)
+      await options?.onSuccess?.(data, variables, onMutateResult, context)
     },
   })
 }
@@ -227,11 +227,11 @@ export const useSendPostalTestEmail = (
         body,
       }),
     ...options,
-    onSuccess: async (data, variables, context) => {
+    onSuccess: async (data, variables, onMutateResult, context) => {
       await queryClient.invalidateQueries({
         queryKey: postalNotificationsQueryKeys.lists(),
       })
-      await options?.onSuccess?.(data, variables, context)
+      await options?.onSuccess?.(data, variables, onMutateResult, context)
     },
   })
 }
