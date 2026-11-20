@@ -4,6 +4,12 @@ import path from "node:path"
 import { execFileSync } from "node:child_process"
 const source = process.cwd()
 const pkg = JSON.parse(readFileSync("package.json", "utf8"))
+// Owner approved only these exact Medusa/UI versions on 2026-11-20.
+// Scratch consumers keep their normal quarantine for every other release.
+const releaseAgePolicy = JSON.parse(readFileSync(path.join(source, "security/medusa-2-23-release-age-policy.json"), "utf8"))
+if (releaseAgePolicy.minimumReleaseAgeStrict !== true || !releaseAgePolicy.minimumReleaseAgeExclude.every(
+  (entry) => /^@medusajs\/[a-z0-9-]+@2\.23\.0$/.test(entry) || entry === "@medusajs/ui@4.3.0"
+)) throw new Error("Invalid owner-approved release-age exception")
 const temp = mkdtempSync(path.join(tmpdir(), "postal-consumer-"))
 const run = (cmd, args, cwd = temp) => execFileSync(cmd, args, { cwd, stdio: "inherit", env: process.env })
 try {
@@ -15,6 +21,7 @@ try {
   // Stock Medusa's optional fdir/picomatch peer range currently conflicts.
   // Record warnings; this verifies an ordinary consumer install, not strict-peer success.
   writeFileSync(path.join(temp, ".npmrc"), "strict-peer-dependencies=false\n")
+  writeFileSync(path.join(temp, "pnpm-workspace.yaml"), JSON.stringify(releaseAgePolicy))
   // Scratch manifests intentionally resolve independently, including under CI.
   run("pnpm", ["install", "--no-frozen-lockfile", "--prefer-offline", "--ignore-scripts"])
   const audit = (() => { try { return execFileSync("pnpm", ["audit", "--json"], { cwd: temp, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }) } catch (error) { if (error.status !== 1) throw error; return error.stdout } })()
@@ -36,7 +43,7 @@ try {
   console.log("Independent packed consumer install, exports and Admin build passed")
   // Prove explicit application-level compatible patches separately. These are
   // consumer configuration, never inherited repository overrides.
-  writeFileSync(path.join(temp, "pnpm-workspace.yaml"), 'overrides:\n  lodash: 4.18.1\n  "ajv@^8": 8.18.0\n')
+  writeFileSync(path.join(temp, "pnpm-workspace.yaml"), JSON.stringify({ ...releaseAgePolicy, overrides: {"lodash": "4.18.1", "ajv@^8": "8.18.0"} }))
   run("pnpm", ["install", "--no-frozen-lockfile", "--prefer-offline", "--ignore-scripts"])
   let patchedAudit
   try { patchedAudit = execFileSync("pnpm", ["audit", "--json"], { cwd: temp, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }) }
