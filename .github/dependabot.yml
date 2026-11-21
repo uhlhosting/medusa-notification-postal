@@ -4,12 +4,20 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      # Every @medusajs/* devDependency and peer is pinned to one release set
+      # (including @medusajs/ui, which Medusa versions alongside it). Updating
+      # one package at a time leaves a mixed-version tree, so they move in a
+      # single pull request.
+      medusajs:
+        patterns:
+          - "@medusajs/*"
     ignore:
       # The admin extension is bundled into @medusajs/dashboard and shares its
       # React, Router and i18n instances at runtime, so these are declared as
       # peerDependencies and the devDependency must mirror whatever the
-      # dashboard resolves. @medusajs/dashboard@2.22.7 depends on
-      # react ^18.3.1, react-router-dom 7.18.2 and react-i18next 13.5.0, so a
+      # dashboard resolves. @medusajs/dashboard@2.23.0 depends on
+      # react ^19.3.1, react-router-dom 7.18.5 and react-i18next 18.0.1, so a
       # major bump here would typecheck the plugin against an API that is not
       # the one the dashboard actually loads. Raise these only when Medusa
       # itself does.
@@ -19,14 +27,12 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/react"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "react-router"
-        update-types: ["version-update:semver-major"]
       - dependency-name: "react-router-dom"
         update-types: ["version-update:semver-major"]
       - dependency-name: "react-i18next"
         update-types: ["version-update:semver-major"]
       # The admin extension calls addResourceBundle on i18next's default
-      # singleton, i.e. the instance the dashboard created (i18next 23.7.11).
+      # singleton, i.e. the instance the dashboard created (i18next 27.1.1).
       - dependency-name: "i18next"
         update-types: ["version-update:semver-major"]
 
