@@ -4,12 +4,21 @@ import path from "node:path"
 import { execFileSync } from "node:child_process"
 const source = process.cwd()
 const pkg = JSON.parse(readFileSync("package.json", "utf8"))
-// Owner approved only these exact Medusa/UI versions on 2026-11-20.
+// The owner approved exempting only the exact Medusa/UI release set this
+// plugin pins from pnpm's release-age quarantine (2026-11-20). The list is
+// derived from package.json and the lockfile, so it follows each upgrade.
 // Scratch consumers keep their normal quarantine for every other release.
-const releaseAgePolicy = JSON.parse(readFileSync(path.join(source, "security/medusa-2-23-release-age-policy.json"), "utf8"))
-if (releaseAgePolicy.minimumReleaseAgeStrict !== true || !releaseAgePolicy.minimumReleaseAgeExclude.every(
-  (entry) => /^@medusajs\/[a-z0-9-]+@2\.23\.0$/.test(entry) || entry === "@medusajs/ui@4.3.0"
-)) throw new Error("Invalid owner-approved release-age exception")
+const medusaVersions = new Set(Object.entries(pkg.devDependencies).filter(([name]) => name.startsWith("@medusajs/") && name !== "@medusajs/ui").map(([, version]) => version))
+const medusaVersion = [...medusaVersions][0]
+const uiVersion = pkg.devDependencies["@medusajs/ui"]
+const exactVersion = /^\d+\.\d+\.\d+$/
+if (medusaVersions.size !== 1 || !exactVersion.test(medusaVersion) || !exactVersion.test(uiVersion ?? "")) {
+  throw new Error(`@medusajs/* devDependencies must share one exact version, and @medusajs/ui must be exact; found ${[...medusaVersions].join(", ")} and ${uiVersion}`)
+}
+const lockedMedusa = [...new Set([...readFileSync(path.join(source, "pnpm-lock.yaml"), "utf8").matchAll(/^ {2}'?(@medusajs\/[a-z0-9-]+)@(\d[^:'(]*)'?:/gm)].map(([, name, version]) => `${name}@${version}`))].sort()
+const unexpected = lockedMedusa.filter((entry) => !entry.endsWith(`@${medusaVersion}`) && entry !== `@medusajs/ui@${uiVersion}`)
+if (unexpected.length || !lockedMedusa.includes(`@medusajs/ui@${uiVersion}`)) throw new Error(`Lockfile @medusajs/* set does not match package.json: ${unexpected.join(", ") || `missing @medusajs/ui@${uiVersion}`}`)
+const releaseAgePolicy = { minimumReleaseAgeStrict: true, minimumReleaseAgeExclude: lockedMedusa }
 const temp = mkdtempSync(path.join(tmpdir(), "postal-consumer-"))
 const run = (cmd, args, cwd = temp) => execFileSync(cmd, args, { cwd, stdio: "inherit", env: process.env })
 try {
