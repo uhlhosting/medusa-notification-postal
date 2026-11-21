@@ -245,7 +245,7 @@ Medusa stores `data` **and** `provider_data` on the notification row, and both a
 
 Medusa deduplicates by `idempotency_key`, which is unique per notification row: a key whose row is `success` or `pending` is skipped and not returned. Build one key per recipient and occasion, for example `order-placed:<order id>`. Do not reuse one key for several recipients, and include an attempt or date part when the same mail may legitimately go out again later. A key only deduplicates while its row exists (see `notification_retention_days`).
 
-Do not retry a failed notification with the same key. With Medusa 2.22.x a key whose row is `failure` is handed to the provider again, so the mail can go out, but `createNotifications` then throws `not_found` and the row stays `failure`; every further call with that key sends another copy and throws again. (This is read from the Notification module's code, `@medusajs/notification` 2.22.7.) For a deliberate retry use a new key, for example with a new attempt part.
+Do not retry a failed notification with the same key. With Medusa 2.22.x and 2.23.0 a key whose row is `failure` is handed to the provider again, so the mail can go out, but `createNotifications` then throws `not_found` and the row stays `failure`; every further call with that key sends another copy and throws again. (This is read from the Notification module's code, `@medusajs/notification` 2.22.7; its service is unchanged in 2.23.0.) For a deliberate retry use a new key, for example with a new attempt part.
 
 ### product.created
 
@@ -813,7 +813,7 @@ Also new:
 
 ## Production migration
 
-Medusa 2.22.7/UI 4.2.14 and the callback replay/publication migration are required. See [migration and deployment gates](docs/production-readiness-migration.md) before upgrading server/worker processes.
+The Medusa and UI versions in [Medusa compatibility](#medusa-compatibility) and the callback replay/publication migration are required. See [migration and deployment gates](docs/production-readiness-migration.md) before upgrading server/worker processes.
 
 ### 2.0.0 upgrade notes: native module, provider and job behaviour
 
