@@ -1,0 +1,89 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "npm"
+  ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "labels": [
+    "type::chore",
+    "area::plugin",
+    "scope::repo"
+  ],
+  "automerge": false,
+  "platformAutomerge": false,
+  "prConcurrentLimit": 1,
+  "branchConcurrentLimit": 1,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "deps",
+  "packageRules": [
+    {
+      "matchPackageNames": [
+        "*"
+      ],
+      "enabled": false
+    },
+    {
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchDepTypes": [
+        "devDependencies",
+        "peerDependencies"
+      ],
+      "matchPackageNames": [
+        "@medusajs/admin-sdk",
+        "@medusajs/admin-shared",
+        "@medusajs/cli",
+        "@medusajs/dashboard",
+        "@medusajs/eslint-plugin",
+        "@medusajs/framework",
+        "@medusajs/icons",
+        "@medusajs/js-sdk",
+        "@medusajs/medusa",
+        "@medusajs/test-utils"
+      ],
+      "enabled": true,
+      "allowedVersions": "2.23.1",
+      "rangeStrategy": "pin",
+      "minimumReleaseAge": "25 hours",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "groupName": "Medusa 2.23 compatibility",
+      "groupSlug": "medusa-2-23-compatibility",
+      "automerge": false,
+      "platformAutomerge": false
+    },
+    {
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchDepTypes": [
+        "devDependencies",
+        "peerDependencies"
+      ],
+      "matchPackageNames": [
+        "@medusajs/ui"
+      ],
+      "enabled": true,
+      "allowedVersions": "4.3.1",
+      "rangeStrategy": "pin",
+      "minimumReleaseAge": "25 hours",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "groupName": "Medusa 2.23 compatibility",
+      "groupSlug": "medusa-2-23-compatibility",
+      "automerge": false,
+      "platformAutomerge": false
+    }
+  ]
+}
