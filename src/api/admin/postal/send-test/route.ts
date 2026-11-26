@@ -1,33 +1,36 @@
-import {
+import type {
   AuthenticatedMedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
+import { generateEntityId } from "@medusajs/framework/utils"
 import { sendPostalTestWorkflow } from "../../../../workflows/send-postal-test"
 import type { PostalSendTestBody } from "./validators"
+import type { AdminPostalSendTestResponse } from "../../../../lib/postal-admin-api"
+
+export type { AdminPostalSendTestResponse }
 
 export const POST = async (
   req: AuthenticatedMedusaRequest<PostalSendTestBody>,
-  res: MedusaResponse
+  res: MedusaResponse<AdminPostalSendTestResponse>
 ) => {
   const body = req.validatedBody
-  const runId = `postal-test-${Date.now()}`
+  // One unique id for the workflow transaction and the idempotency keys, so
+  // the send can be matched to its stored execution in Settings > Workflows
+  // and a fresh test is never deduplicated against an earlier one
+  // (invariant 16).
+  const runId = generateEntityId(undefined, "postaltest")
 
-  const { result, errors } = await sendPostalTestWorkflow(req.scope).run({
+  const { result } = await sendPostalTestWorkflow(req.scope).run({
     input: {
       ...body,
-      run_id: runId
+      run_id: runId,
     },
-    throwOnError: false,
+    context: { transactionId: runId },
   })
 
-  if (errors?.length) {
-    throw errors[0].error
-  }
-
-  return res.status(200).json({
-    success: true,
-    workflow_run_id: runId,
-    to: result.to,
+  res.json({
+    transaction_id: runId,
+    to: body.to ?? result.delivery.to,
     delivery: result.delivery,
   })
 }

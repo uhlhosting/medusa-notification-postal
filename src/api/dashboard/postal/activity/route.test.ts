@@ -18,19 +18,18 @@ test("activity uses retention floor, deterministic pagination and explicit six-f
     filters = filter; config = options
     return [[{ id: "evt", event_type: "MessageSent", status: "sent", message_id: null, occurred_at: null, created_at: "2026-10-11T00:00:00Z", recipient: "private@example.test", payload: { secret: true } }], 42]
   } }
-  const headers: Record<string, string> = {}
+  // `Cache-Control: no-store` is set by the capability middleware, which
+  // dashboard-postal-capability.test.ts covers.
   await GET({ scope: { resolve: () => service }, validatedQuery: { limit: 25, offset: 10 } } as never, {
-    setHeader: (key: string, value: string) => { headers[key] = value },
-    status: (code: number) => { assert.equal(code, 200); return { json: (value: unknown) => { body = value } } },
+    json: (value: unknown) => { body = value },
   } as never)
   assert.ok(filters.created_at.$gte instanceof Date)
   assert.ok(filters.created_at.$gte.getTime() >= before - 30 * 86400000)
   assert.ok(filters.created_at.$gte.getTime() <= Date.now() - 30 * 86400000)
   assert.deepEqual(config, { take: 25, skip: 10, order: { created_at: "DESC", id: "DESC" }, select: ["id", "event_type", "status", "message_id", "occurred_at", "created_at"] })
-  assert.equal(headers["Cache-Control"], "no-store")
   assert.deepEqual(body, { events: [{ id: "evt", event_type: "MessageSent", status: "sent", message_id: null, occurred_at: null, created_at: "2026-10-11T00:00:00Z" }], count: 42, limit: 25, offset: 10 })
 })
 
 test("activity fails closed when module is unavailable", async () => {
-  await assert.rejects(GET({ scope: { resolve: () => undefined } } as never, {} as never), /unavailable/)
+  await assert.rejects(GET({ scope: { resolve: () => undefined } } as never, {} as never), /Postal module is not registered/)
 })

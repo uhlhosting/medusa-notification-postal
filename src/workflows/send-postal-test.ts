@@ -1,110 +1,122 @@
 import {
   createWorkflow,
-  WorkflowResponse,
   transform,
-  type ReturnWorkflow
+  WorkflowResponse,
+  type ReturnWorkflow,
 } from "@medusajs/framework/workflows-sdk"
-import { sendNotificationsStep } from "@medusajs/medusa/core-flows"
-import type { PostalPublicSettingsSnapshot } from "../modules/postal/settings"
-import { getPostalSettingsStep } from "./steps/get-postal-settings"
 import {
-  buildPostalNotificationsStep,
-  normalizeRecipients,
-  validateModeRequirementsStep,
-  validateTestRecipientStep,
-} from "./steps/send-postal-email"
-import { buildPostalAdminTestProviderData } from "./postal-test-payload"
+  sendNotificationsStep,
+  useQueryGraphStep,
+} from "@medusajs/medusa/core-flows"
+import { POSTAL_SETTINGS_ID } from "../modules/postal/constants"
+import {
+  getEffectivePostalSettings,
+  toPublicPostalSettings,
+  type PostalPublicSettingsSnapshot,
+} from "../modules/postal/settings"
+import type { PostalAdminTestBody } from "./postal-test-payload"
+import { buildPostalTestNotificationsStep } from "./steps/build-postal-test-notifications"
+import { validateModeRequirementsStep } from "./steps/validate-postal-mode"
+import { validateTestRecipientStep } from "./steps/validate-postal-test-recipient"
 
-export type SendPostalTestWorkflowInput = {
-  to?: string | string[]
+export type SendPostalTestWorkflowInput = PostalAdminTestBody & {
+  /** Keys the idempotency of the send; the route passes its transaction id. */
   run_id: string
-  // Test payload fields
-  from?: string
-  from_name?: string
-  reply_to?: string
-  template?: string
-  subject?: string
-  text?: string
-  html?: string
-  cc?: string | string[]
-  bcc?: string | string[]
-  headers?: Record<string, string>
-  custom_args?: Record<string, unknown>
-  metadata?: Record<string, unknown>
+}
+
+export type PostalSentNotification = {
+  id: string
+  to: string
+  status: "pending" | "success" | "failure"
+  /** The Postal message id; null when Postal returned none. */
+  external_id: string | null
+  created_at: string
 }
 
 export type SendPostalTestWorkflowResult = {
   delivery: {
+    /** The first notification's id; null when the run was deduplicated. */
     id: string | null
     to: string[]
     subject: string
-    delivered_at: string
-    deliveries: Array<{ id: string | null }>
+    /** When the first notification row was created; null when deduplicated. */
+    delivered_at: string | null
   }
-  to: string | string[]
+  notifications: PostalSentNotification[]
+  /**
+   * True when at least one recipient was skipped because a notification with
+   * the same idempotency key already exists (a retried or replayed run).
+   */
+  deduplicated: boolean
   settings: PostalPublicSettingsSnapshot
 }
 
+/**
+ * The only path for Admin test sends (invariant 5). It reads the effective
+ * settings, validates them and the recipient, builds one complete
+ * notification per recipient and sends them with Medusa's own
+ * `sendNotificationsStep`. The execution is stored for seven days, so a test
+ * send can be inspected in Settings > Workflows.
+ */
 export const sendPostalTestWorkflow: ReturnWorkflow<
   SendPostalTestWorkflowInput,
   SendPostalTestWorkflowResult,
   []
 > = createWorkflow(
-  "send-postal-test",
+  { name: "send-postal-test", store: true, retentionTime: 604800 },
   function (input: SendPostalTestWorkflowInput) {
-    const baseSettings = getPostalSettingsStep()
-
-    const validatedSettings = validateModeRequirementsStep(baseSettings)
-
-    const to = validateTestRecipientStep({ 
-      to: input.to, 
-      test_to: validatedSettings.test_to, 
-      from: validatedSettings.from 
+    const { data: settingRows } = useQueryGraphStep({
+      entity: "postal_setting",
+      fields: ["id", "from_address", "base_url", "test_to"],
+      filters: { id: POSTAL_SETTINGS_ID },
     })
 
-    const emailInput = transform({ input, validatedSettings, to }, (data) => {
-      const providerDataRaw = buildPostalAdminTestProviderData(
-        {
-          from: data.validatedSettings.from || undefined,
-          test_to: data.validatedSettings.test_to || undefined,
-          auth_type: data.validatedSettings.auth_type,
-        },
-        data.input,
-        data.input.run_id
-      )
+    // Settings rows hold no secrets (invariant 6); only the public DTO, with
+    // empty secret fields, leaves this transform (invariant 3).
+    const settings = transform({ settingRows }, ({ settingRows }) =>
+      toPublicPostalSettings(getEffectivePostalSettings(settingRows[0]))
+    )
 
-      return {
-        to: data.to,
-        from: data.validatedSettings.from || undefined,
-        template: providerDataRaw.template,
-        provider_data: {
-          ...providerDataRaw,
-          from: data.validatedSettings.from || undefined,
-        },
-      }
+    const validatedSettings = validateModeRequirementsStep(settings)
+
+    const to = validateTestRecipientStep({
+      to: input.to,
+      test_to: validatedSettings.test_to,
+      from: validatedSettings.from,
     })
 
-    const notifications = buildPostalNotificationsStep(emailInput)
+    const notifications = buildPostalTestNotificationsStep({
+      body: input,
+      to,
+      run_id: input.run_id,
+    })
 
     const sent = sendNotificationsStep(notifications)
 
-    const delivery = transform({ sent, emailInput, to }, (data) => {
-      const recipients = normalizeRecipients(data.to)
-      return {
-        id: data.sent?.[0]?.id || null,
-        to: recipients,
-        subject: data.emailInput.provider_data.subject,
-        delivered_at: new Date().toISOString(),
-        deliveries: data.sent.map((notification) => ({
-          id: notification.id || null,
+    const result = transform(
+      { sent, notifications, to, validatedSettings },
+      (data) => {
+        const rows = data.sent.map((notification) => ({
+          id: notification.id,
+          to: notification.to,
+          status: notification.status,
+          external_id: notification.external_id ?? null,
+          created_at: new Date(notification.created_at).toISOString(),
         }))
+        return {
+          delivery: {
+            id: rows[0]?.id ?? null,
+            to: data.to,
+            subject: data.notifications[0].content?.subject ?? "",
+            delivered_at: rows[0]?.created_at ?? null,
+          },
+          notifications: rows,
+          deduplicated: rows.length < data.notifications.length,
+          settings: data.validatedSettings,
+        }
       }
-    })
+    )
 
-    return new WorkflowResponse({
-      delivery,
-      to,
-      settings: validatedSettings
-    })
+    return new WorkflowResponse(result)
   }
 )

@@ -2,7 +2,6 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {
   MAX_RETENTION_DAYS,
-  readPostalPluginOptions,
   resolvePostalPluginOptions,
   resolveRetentionDays,
 } from "./options"
@@ -81,17 +80,6 @@ test("ignore_engagement_webhooks accepts booleans and env-style strings", () => 
   )
 })
 
-test("readPostalPluginOptions treats a missing reader as every option off", async () => {
-  assert.equal(
-    (await readPostalPluginOptions(null)).notification_retention_days.days,
-    null
-  )
-  assert.equal(
-    (await readPostalPluginOptions({})).ignore_engagement_webhooks,
-    false
-  )
-})
-
 test("the module service exposes the plugin options it was constructed with", async () => {
   const service = new (PostalPluginModuleService as any)(
     {},
@@ -107,10 +95,6 @@ test("the module service exposes the plugin options it was constructed with", as
     webhook_event_retention_days: { days: 30, invalid: false },
     ignore_engagement_webhooks: true,
   })
-  assert.deepEqual(
-    await readPostalPluginOptions(service),
-    await service.getPluginOptions()
-  )
 })
 
 test("the module service defaults every option off without plugin options", async () => {

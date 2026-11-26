@@ -109,21 +109,3 @@ export const resolvePostalPluginOptions = (
     ignore_engagement_webhooks: resolveFlag(raw.ignore_engagement_webhooks),
   }
 }
-
-/**
- * The part of the plugin module service the jobs and the webhook step read.
- * Callers treat a missing method as "every option off", which is what an
- * older module service or an unregistered module means.
- */
-export type PostalPluginOptionsReader = {
-  getPluginOptions?: () =>
-    | ResolvedPostalPluginOptions
-    | Promise<ResolvedPostalPluginOptions>
-}
-
-export const readPostalPluginOptions = async (
-  service: PostalPluginOptionsReader | null | undefined
-): Promise<ResolvedPostalPluginOptions> =>
-  typeof service?.getPluginOptions === "function"
-    ? await service.getPluginOptions()
-    : resolvePostalPluginOptions(undefined)

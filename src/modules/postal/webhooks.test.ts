@@ -1,14 +1,21 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
-  listPostalWebhookEvents,
   isPostalWebhookFromPlugin,
-  isPostalSentWebhookFromPlugin,
   normalizePostalWebhookPayload,
-  recordPostalWebhookEvent,
+  preparePostalWebhook,
+  recordPreparedPostalWebhookEvent,
   unwrapPostalWebhookEnvelope,
   POSTAL_WEBHOOK_TAG_PREFIX,
+  type RecordPostalWebhookEventOptions,
 } from "./webhooks"
+
+// The HTTP handler prepares the callback, then the workflow step records it.
+const recordPostalWebhookEvent = (
+  service: Parameters<typeof recordPreparedPostalWebhookEvent>[0],
+  payload: Record<string, unknown>,
+  options?: RecordPostalWebhookEventOptions
+) => recordPreparedPostalWebhookEvent(service, preparePostalWebhook(payload), options)
 
 test("normalizePostalWebhookPayload maps Postal message delivery events", () => {
   const event = normalizePostalWebhookPayload({
@@ -47,41 +54,6 @@ test("isPostalWebhookFromPlugin only accepts plugin-tagged messages", () => {
   )
 
   assert.equal(isPostalWebhookFromPlugin({ message: {} }), false)
-})
-
-test("isPostalSentWebhookFromPlugin only accepts plugin-tagged sent message webhooks", () => {
-  assert.equal(
-    isPostalSentWebhookFromPlugin({
-      event_type: "MessageSent",
-      status: "Sent",
-      message: {
-        tag: "uhlhosting.medusa-notification-postal:order-placed",
-      },
-    }),
-    true
-  )
-
-  assert.equal(
-    isPostalSentWebhookFromPlugin({
-      event_type: "MessageBounced",
-      status: "Bounced",
-      message: {
-        tag: "uhlhosting.medusa-notification-postal:order-placed",
-      },
-    }),
-    false
-  )
-
-  assert.equal(
-    isPostalSentWebhookFromPlugin({
-      event_type: "MessageSent",
-      status: "Sent",
-      message: {
-        tag: "external-app:order-placed",
-      },
-    }),
-    false
-  )
 })
 
 test("normalizePostalWebhookPayload falls back to nested message data", () => {
@@ -258,7 +230,7 @@ test("normalizePostalWebhookPayload covers remaining delivery failed and domain 
   assert.equal(deliveryFailed.event_type, "message.delivery_failed")
   assert.equal(deliveryFailedExact.event_type, "message.delivery_failed")
   assert.equal(dnsError.event_type, "domain.dns_error")
-  assert.equal(dnsError.status, "unknown")
+  assert.equal(dnsError.status, "dns_error")
 })
 
 test("normalizePostalWebhookPayload maps explicit delivery statuses", () => {
@@ -415,7 +387,7 @@ test("normalizePostalWebhookPayload covers remaining explicit event aliases", ()
   assert.equal(loaded.event_type, "message.loaded")
   assert.equal(loaded.status, "loaded")
   assert.equal(dnsError.event_type, "domain.dns_error")
-  assert.equal(dnsError.status, "unknown")
+  assert.equal(dnsError.status, "dns_error")
   assert.equal(held.event_type, "message.held")
   assert.equal(held.status, "held")
 })
@@ -463,35 +435,20 @@ test("normalizePostalWebhookPayload falls back to the generic webhook label for 
 })
 
 type FakeWebhookServiceOpts = {
-  seed?: Array<Record<string, unknown>>
   throwOnCreate?: boolean
-  throwOnList?: boolean
 }
 
 const createFakeWebhookService = (opts: FakeWebhookServiceOpts = {}): any => {
-  const rows: Array<Record<string, any>> = [...(opts.seed || [])]
+  const rows: Array<Record<string, any>> = []
   const created: Array<Record<string, unknown>> = []
-  let lastListConfig: Record<string, unknown> | undefined
   return {
     rows,
     created,
-    get lastListConfig() {
-      return lastListConfig
-    },
     listPostalWebhookEvents: async (
       filter: Record<string, any> = {},
       config: Record<string, unknown> = {}
     ) => {
-      if (opts.throwOnList) throw new Error("database unavailable")
-      lastListConfig = config
       let out = rows
-      if (filter && filter.message_id) {
-        out = out.filter(
-          (r) =>
-            r.message_id === filter.message_id &&
-            (filter.event_type === undefined || r.event_type === filter.event_type)
-        )
-      }
       if (filter.replay_key) out = out.filter(r => r.replay_key === filter.replay_key)
       const take = config?.take as number | undefined
       return (typeof take === "number" ? out.slice(0, take) : out) as any
@@ -504,9 +461,10 @@ const createFakeWebhookService = (opts: FakeWebhookServiceOpts = {}): any => {
         err.code = "23505"
         throw err
       }
+      const row = { id: `pstlwh_${rows.length + 1}`, ...data }
       created.push(data)
-      rows.push(data)
-      return data
+      rows.push(row)
+      return row
     },
   }
 }
@@ -518,7 +476,7 @@ test("recordPostalWebhookEvent persists a normalized event via the module servic
     event: "message.sent",
     status: "sent",
     message: {
-      id: "msg_recorded",
+      id: "123456",
       recipient: "recipient@example.com",
       created_at: "2026-06-28T12:00:00Z",
       tag: "uhlhosting.medusa-notification-postal:postal-test",
@@ -526,14 +484,33 @@ test("recordPostalWebhookEvent persists a normalized event via the module servic
   })
 
   assert.equal(service.created.length, 1)
-  assert.equal(service.created[0]!.message_id, "msg_recorded")
+  // The id is generated by the data model, never minted by the plugin.
+  assert.equal("id" in service.created[0]!, false)
+  assert.equal(event?.id, "pstlwh_1")
+  assert.equal(service.created[0]!.message_id, "123456")
   assert.equal(service.created[0]!.status, "sent")
   assert.notEqual(event, null)
   const recorded = event as NonNullable<typeof event>
   assert.equal(recorded.status, "sent")
-  assert.equal(recorded.message_id, "msg_recorded")
+  assert.equal(recorded.message_id, "123456")
   assert.equal("recipient" in recorded, false)
   assert.deepEqual(service.created[0]!.payload, {})
+})
+
+test("records untagged Postal domain DNS callbacks without retaining domain details", async () => {
+  const service = createFakeWebhookService()
+  const event = await recordPostalWebhookEvent(service, {
+    event: "DomainDNSError",
+    uuid: "dns-event-1",
+    timestamp: 1782648000,
+    payload: { domain: "private.example.test", details: "private DNS detail" },
+  })
+
+  assert.equal(event?.status, "dns_error")
+  assert.equal(event?.event_type, "domain.dns_error")
+  assert.equal(service.created.length, 1)
+  assert.equal(JSON.stringify(service.created[0]).includes("private"), false)
+  assert.equal(service.created[0]?.message_id, null)
 })
 
 test("recordPostalWebhookEvent deduplicates callbacks including missing message IDs", async () => {
@@ -580,20 +557,6 @@ test("recordPostalWebhookEvent persists plugin-tagged non-sent messages", async 
   assert.equal(service.created.length, 1)
 })
 
-test("recordPostalWebhookEvent fails when persistence is unavailable", async () => {
-  await assert.rejects(
-    recordPostalWebhookEvent(null, {
-      message: {
-        tag: "uhlhosting.medusa-notification-postal:postal-test",
-        id: "msg_no_service",
-        recipient: "recipient@example.com",
-      },
-      status: "sent",
-    }),
-    /persistence is unavailable/
-  )
-})
-
 test("recordPostalWebhookEvent ignores unrecognized lifecycle events", async () => {
   const service = createFakeWebhookService()
   const event = await recordPostalWebhookEvent(service, {
@@ -623,44 +586,6 @@ test("recordPostalWebhookEvent throws when persistence fails", async () => {
     }),
     /database unavailable/
   )
-})
-
-test("listPostalWebhookEvents returns rows with clamped limit bounds", async () => {
-  const service = createFakeWebhookService({
-    seed: [
-      {
-        id: "postal_webhook_1",
-        event_type: "message.sent",
-        status: "sent",
-        message_id: "msg_1",
-        recipient: "recipient@example.com",
-        occurred_at: "2026-06-28T12:00:00.000Z",
-        created_at: "2026-06-28T12:01:00.000Z",
-        payload: {},
-      },
-    ],
-  })
-
-  const rows = await listPostalWebhookEvents(service, 500)
-
-  assert.equal(service.lastListConfig?.take, 100)
-  assert.deepEqual(service.lastListConfig?.order, { created_at: "DESC" })
-  assert.equal(rows[0]?.id, "postal_webhook_1")
-  assert.equal(rows[0]?.status, "sent")
-})
-
-test("listPostalWebhookEvents returns an empty list when the query fails", async () => {
-  const service = createFakeWebhookService({ throwOnList: true })
-
-  const rows = await listPostalWebhookEvents(service, Number.NaN)
-
-  assert.deepEqual(rows, [])
-})
-
-test("listPostalWebhookEvents returns an empty list when no service is available", async () => {
-  const rows = await listPostalWebhookEvents(null, 25)
-
-  assert.deepEqual(rows, [])
 })
 
 // Postal POSTs every webhook as { event, timestamp, payload, uuid }; the event's
@@ -728,7 +653,7 @@ test("a real Postal envelope is recognised as plugin mail only when its message 
   })
 
   assert.equal(isPostalWebhookFromPlugin(tagged), true)
-  assert.equal(isPostalSentWebhookFromPlugin(tagged), true)
+  assert.equal(normalizePostalWebhookPayload(tagged).status, "sent")
   assert.equal(isPostalWebhookFromPlugin(untagged), false)
 })
 

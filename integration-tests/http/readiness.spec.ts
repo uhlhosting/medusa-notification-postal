@@ -8,14 +8,14 @@ medusaIntegrationTestRunner({ dbName: "postal_http_native", testSuite: ({ api, g
     const provider = resolvePostalProvider(getContainer())
     expect(provider.constructor.name).toBe("PostalNotificationService")
     const fetchSpy = jest.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ status: "success", data: { message_id: "isolated-message", messages: {} } }), { status: 200 }))
-    await provider.send({ to: "recipient@example.invalid", template: "native", data: {}, provider_data: { subject: "Native contract", text: "Isolated fixture" } } as any)
+    await provider.send({ to: "recipient@example.invalid", template: "native", content: { subject: "Native contract", text: "Isolated fixture" } } as any)
     expect(fetchSpy).toHaveBeenCalledTimes(1)
     expect(fetchSpy.mock.calls[0][1]).toMatchObject({ redirect: "error" })
     fetchSpy.mockRestore()
   })
   it("requires admin authentication and a valid callback token", async () => {
     await expect(api.get("/admin/postal/health")).rejects.toMatchObject({ response: { status: 401 } })
-    await expect(api.post("/postal/webhooks/wrong-token", {})).rejects.toMatchObject({ response: { status: 400 } })
+    await expect(api.post("/postal/webhooks/wrong-token", {})).rejects.toMatchObject({ response: { status: 401 } })
   })
   it("records one event and emits once across real HTTP callback retries", async () => {
     const bus = getContainer().resolve(Modules.EVENT_BUS)

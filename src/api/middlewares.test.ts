@@ -4,8 +4,10 @@ import { generateKeyPairSync, sign } from "node:crypto"
 import { MedusaError } from "@medusajs/framework/utils"
 import middlewares, {
   authenticatePostalWebhook,
+  POSTAL_SEND_TEST_BODY_LIMIT,
   verifyPostalWebhookSignature,
 } from "./middlewares"
+import { POSTAL_TEST_MAX_BODY } from "./admin/postal/send-test/validators"
 
 const originalWebhookToken = process.env.POSTAL_WEBHOOK_TOKEN
 
@@ -42,7 +44,9 @@ test("Postal webhook authentication rejects byte-length mismatches safely", () =
         {} as never,
         () => undefined
       ),
-    MedusaError
+    (error: MedusaError) =>
+      error instanceof MedusaError &&
+      error.type === MedusaError.Types.UNAUTHORIZED
   )
 })
 
@@ -56,7 +60,9 @@ test("Postal webhook authentication rejects missing configuration", () => {
         {} as never,
         () => undefined
       ),
-    MedusaError
+    (error: MedusaError) =>
+      error instanceof MedusaError &&
+      error.type === MedusaError.Types.UNAUTHORIZED
   )
 })
 
@@ -109,7 +115,7 @@ const assertRejected = (req: Record<string, unknown>) =>
     () => runMiddleware(req),
     (error: MedusaError) =>
       error instanceof MedusaError &&
-      error.type === MedusaError.Types.NOT_ALLOWED &&
+      error.type === MedusaError.Types.UNAUTHORIZED &&
       error.message === "Invalid Postal webhook signature"
   )
 
@@ -222,4 +228,50 @@ test("webhook route preserves the raw body and verifies the signature after the 
   assert.equal(chain.length, 3)
   assert.equal(chain[1], verifyPostalWebhookSignature)
   assert.equal((chain[0] as { name?: string }).name, "authenticatePostalWebhook")
+})
+
+test("every route entry uses the non-deprecated `methods` key", () => {
+  for (const route of middlewares.routes ?? []) {
+    assert.equal("method" in route, false, String(route.matcher))
+  }
+})
+
+test("every Postal admin route authenticates an admin user first", () => {
+  const adminRoutes = (middlewares.routes ?? []).filter(
+    (route) => typeof route.matcher === "string" && route.matcher.startsWith("/admin/")
+  )
+  const matchers = new Set(adminRoutes.map((route) => route.matcher))
+
+  for (const matcher of [
+    "/admin/postal/health",
+    "/admin/postal/messages/:id",
+    "/admin/postal/notifications",
+    "/admin/postal/webhooks",
+    "/admin/postal/webhook-url",
+    "/admin/plugin-settings/postal",
+    "/admin/postal/send-test",
+  ]) {
+    assert.ok(matchers.has(matcher), matcher)
+  }
+  for (const route of adminRoutes) {
+    const first = (route.middlewares ?? [])[0] as { name?: string } | undefined
+    assert.equal(first?.name, "authenticateMiddleware", String(route.matcher))
+  }
+})
+
+const toBytes = (limit: string) => {
+  const match = /^(\d+)(kb|mb)$/.exec(limit)
+  assert.ok(match, limit)
+  return Number(match[1]) * (match[2] === "mb" ? 1024 * 1024 : 1024)
+}
+
+test("send-test body parser accepts both body parts at their schema maximum", () => {
+  const route = middlewares.routes?.find(
+    (entry) => entry.matcher === "/admin/postal/send-test"
+  )
+
+  assert.ok(route)
+  assert.deepEqual(route.bodyParser, { sizeLimit: POSTAL_SEND_TEST_BODY_LIMIT })
+  // html + text at their maximum, plus room for the remaining fields.
+  assert.ok(toBytes(POSTAL_SEND_TEST_BODY_LIMIT) > 2 * POSTAL_TEST_MAX_BODY + 64 * 1024)
 })

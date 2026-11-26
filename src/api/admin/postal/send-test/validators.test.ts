@@ -2,14 +2,22 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { postalSendTestSchema } from "./validators"
 
-test("Postal test schema accepts workflow metadata values", () => {
+test("Postal test schema accepts custom argument values", () => {
   const result = postalSendTestSchema.safeParse({
     to: ["recipient@example.com"],
     subject: "Delivery test",
-    metadata: { attempt: 2, preview: true },
+    custom_args: { attempt: 2, preview: true },
   })
 
   assert.equal(result.success, true)
+})
+
+test("Postal test schema rejects the removed metadata field", () => {
+  // Removed in 3.0.0: it was stored but never sent to Postal.
+  assert.equal(
+    postalSendTestSchema.safeParse({ metadata: { attempt: 2 } }).success,
+    false
+  )
 })
 
 test("Postal test schema allows workflow recipient and content fallbacks", () => {
@@ -28,6 +36,27 @@ test("Postal test schema rejects settings, actions, and malformed recipients", (
   )
   assert.equal(
     postalSendTestSchema.safeParse({ to: "bad\r\naddress@example.com" }).success,
+    false
+  )
+})
+
+test("Postal test schema accepts registered templates only", () => {
+  assert.equal(
+    postalSendTestSchema.safeParse({ template: "order-placed" }).success,
+    true
+  )
+  assert.equal(postalSendTestSchema.safeParse({ template: "default" }).success, true)
+  assert.equal(
+    postalSendTestSchema.safeParse({ template: "custom-operator-template" })
+      .success,
+    false
+  )
+})
+
+test("Postal test schema rejects a sender override", () => {
+  // A test proves the configured sender, so `from` is not accepted.
+  assert.equal(
+    postalSendTestSchema.safeParse({ from: "other@example.com" }).success,
     false
   )
 })

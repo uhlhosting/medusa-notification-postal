@@ -1,37 +1,46 @@
-import {
+import type {
   AuthenticatedMedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
-import { MedusaError } from "@medusajs/framework/utils"
+import { parsePostalMessageId } from "../../../../../providers/postal/message-id"
 import { resolvePostalProvider } from "../../../../../providers/postal/resolve-provider"
 
+export type AdminPostalMessageResponse = {
+  message: {
+    id: number
+    status: Record<string, unknown> | null
+    details: Record<string, unknown> | null
+    deliveries: Record<string, unknown>[]
+  }
+}
+
+const pickObject = (value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+
+// Live inspection of one Postal message. The route delegates to the resolved
+// provider (invariant 13): no second Postal client, no credentials here. An
+// unknown id answers 404, a non-numeric one 400. Only the delivery state
+// (`status`, `details`) is returned, never the message bodies or raw source.
 export const GET = async (
   req: AuthenticatedMedusaRequest,
-  res: MedusaResponse
+  res: MedusaResponse<AdminPostalMessageResponse>
 ) => {
-  const id = String(req.params.id || "").trim()
-  const numericId = Number.parseInt(id, 10)
-
-  if (!id || !Number.isFinite(numericId) || String(numericId) !== id) {
-    throw new MedusaError(
-      MedusaError.Types.INVALID_DATA,
-      "Postal message lookup requires a numeric message id"
-    )
-  }
-
-  // Delegate to the resolved provider service instead of re-implementing the
-  // Postal HTTP client and reading process.env directly. This keeps credential
-  // and transport logic in one place (module -> provider -> route layering).
+  const id = parsePostalMessageId(req.params.id)
   const service = resolvePostalProvider(req.scope)
 
   const [message, deliveries] = await Promise.all([
-    service.getMessageDetails(numericId),
-    service.getMessageDeliveries(numericId),
+    service.getMessageDetails(id),
+    service.getMessageDeliveries(id),
   ])
 
-  return res.status(200).json({
-    id: numericId,
-    message,
-    deliveries,
+  res.json({
+    message: {
+      id,
+      status: pickObject(message.status),
+      details: pickObject(message.details),
+      deliveries,
+    },
   })
 }

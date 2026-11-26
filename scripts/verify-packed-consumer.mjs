@@ -4,6 +4,21 @@ import path from "node:path"
 import { execFileSync } from "node:child_process"
 const source = process.cwd()
 const pkg = JSON.parse(readFileSync("package.json", "utf8"))
+// The owner approved exempting only the exact Medusa/UI release set this
+// plugin pins from pnpm's release-age quarantine (2026-11-20). The list is
+// derived from package.json and the lockfile, so it follows each upgrade.
+// Scratch consumers keep their normal quarantine for every other release.
+const medusaVersions = new Set(Object.entries(pkg.devDependencies).filter(([name]) => name.startsWith("@medusajs/") && name !== "@medusajs/ui").map(([, version]) => version))
+const medusaVersion = [...medusaVersions][0]
+const uiVersion = pkg.devDependencies["@medusajs/ui"]
+const exactVersion = /^\d+\.\d+\.\d+$/
+if (medusaVersions.size !== 1 || !exactVersion.test(medusaVersion) || !exactVersion.test(uiVersion ?? "")) {
+  throw new Error(`@medusajs/* devDependencies must share one exact version, and @medusajs/ui must be exact; found ${[...medusaVersions].join(", ")} and ${uiVersion}`)
+}
+const lockedMedusa = [...new Set([...readFileSync(path.join(source, "pnpm-lock.yaml"), "utf8").matchAll(/^ {2}'?(@medusajs\/[a-z0-9-]+)@(\d[^:'(]*)'?:/gm)].map(([, name, version]) => `${name}@${version}`))].sort()
+const unexpected = lockedMedusa.filter((entry) => !entry.endsWith(`@${medusaVersion}`) && entry !== `@medusajs/ui@${uiVersion}`)
+if (unexpected.length || !lockedMedusa.includes(`@medusajs/ui@${uiVersion}`)) throw new Error(`Lockfile @medusajs/* set does not match package.json: ${unexpected.join(", ") || `missing @medusajs/ui@${uiVersion}`}`)
+const releaseAgePolicy = { minimumReleaseAgeStrict: true, minimumReleaseAgeExclude: lockedMedusa }
 const temp = mkdtempSync(path.join(tmpdir(), "postal-consumer-"))
 const run = (cmd, args, cwd = temp) => execFileSync(cmd, args, { cwd, stdio: "inherit", env: process.env })
 try {
@@ -15,6 +30,7 @@ try {
   // Stock Medusa's optional fdir/picomatch peer range currently conflicts.
   // Record warnings; this verifies an ordinary consumer install, not strict-peer success.
   writeFileSync(path.join(temp, ".npmrc"), "strict-peer-dependencies=false\n")
+  writeFileSync(path.join(temp, "pnpm-workspace.yaml"), JSON.stringify(releaseAgePolicy))
   // Scratch manifests intentionally resolve independently, including under CI.
   run("pnpm", ["install", "--no-frozen-lockfile", "--prefer-offline", "--ignore-scripts"])
   const audit = (() => { try { return execFileSync("pnpm", ["audit", "--json"], { cwd: temp, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }) } catch (error) { if (error.status !== 1) throw error; return error.stdout } })()
@@ -36,7 +52,7 @@ try {
   console.log("Independent packed consumer install, exports and Admin build passed")
   // Prove explicit application-level compatible patches separately. These are
   // consumer configuration, never inherited repository overrides.
-  writeFileSync(path.join(temp, "pnpm-workspace.yaml"), 'overrides:\n  lodash: 4.18.1\n  "ajv@^8": 8.18.0\n')
+  writeFileSync(path.join(temp, "pnpm-workspace.yaml"), JSON.stringify({ ...releaseAgePolicy, overrides: {"lodash": "4.18.1", "ajv@^8": "8.18.0"} }))
   run("pnpm", ["install", "--no-frozen-lockfile", "--prefer-offline", "--ignore-scripts"])
   let patchedAudit
   try { patchedAudit = execFileSync("pnpm", ["audit", "--json"], { cwd: temp, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }) }
@@ -53,7 +69,7 @@ try {
     run("pnpm", ["install", "--no-frozen-lockfile", "--prefer-offline", "--ignore-scripts"])
     writeFileSync(path.join(temp, "medusa-config.js"), `const {defineConfig}=require("@medusajs/framework/utils");module.exports=defineConfig({projectConfig:{databaseUrl:process.env.DATABASE_URL,http:{jwtSecret:"packed-native-isolated",cookieSecret:"packed-native-isolated",storeCors:"*",adminCors:"*",authCors:"*"}},admin:{disable:true},plugins:[{resolve:${JSON.stringify(pkg.name)},options:{}}],modules:[{resolve:"@medusajs/medusa/notification",dependencies:["postalPlugin"],options:{providers:[{resolve:${JSON.stringify(pkg.name + "/providers/postal")},id:"postal",options:{channels:["email"],base_url:"http://postal.internal.invalid",api_key:"isolated-test-key",from:"operator@example.invalid"}}]}}]});`)
     writeFileSync(path.join(temp, "jest.config.js"), `module.exports={testEnvironment:"node",testMatch:["**/packed.spec.js"],transform:{"^.+\\.[jt]s$":["@swc/jest",{jsc:{target:"es2022"}}]}};`)
-    writeFileSync(path.join(temp, "packed.spec.js"), `const {medusaIntegrationTestRunner}=require("@medusajs/test-utils");const {Modules,ContainerRegistrationKeys,generateJwtToken}=require("@medusajs/framework/utils");jest.setTimeout(120000);medusaIntegrationTestRunner({inApp:true,testSuite:({api,getContainer})=>{it("discovers installed Postal routes and actual provider registry",async()=>{const c=getContainer();const user=await c.resolve(Modules.USER).createUsers({email:"packed-admin@example.invalid"});const token=generateJwtToken({actor_id:user.id,actor_type:"user",auth_identity_id:"isolated"},{secret:c.resolve(ContainerRegistrationKeys.CONFIG_MODULE).projectConfig.http.jwtSecret,expiresIn:"1m"});const r=await api.get("/admin/postal/health",{headers:{Authorization:"Bearer "+token}});expect(r.status).toBe(200);expect(r.data.status).toBe("ok");});}});`)
+    writeFileSync(path.join(temp, "packed.spec.js"), `const {medusaIntegrationTestRunner}=require("@medusajs/test-utils");const {Modules,ContainerRegistrationKeys,generateJwtToken}=require("@medusajs/framework/utils");jest.setTimeout(120000);medusaIntegrationTestRunner({testSuite:({api,getContainer})=>{it("discovers installed Postal routes and actual provider registry",async()=>{const c=getContainer();const user=await c.resolve(Modules.USER).createUsers({email:"packed-admin@example.invalid"});const token=generateJwtToken({actor_id:user.id,actor_type:"user",auth_identity_id:"isolated"},{secret:c.resolve(ContainerRegistrationKeys.CONFIG_MODULE).projectConfig.http.jwtSecret,expiresIn:"1m"});const r=await api.get("/admin/postal/health",{headers:{Authorization:"Bearer "+token}});expect(r.status).toBe(200);expect(r.data.health.status).toBe("ok");});}});`)
     run(process.execPath, ["--experimental-vm-modules", "node_modules/jest/bin/jest.js", "--runInBand"])
     // Test-only migration seeds a prior persisted row before real module/provider boot.
     // The installed package runtime is unchanged; only its scratch test migrations grow.
