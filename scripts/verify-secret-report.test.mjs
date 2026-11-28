@@ -1,6 +1,27 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
 import { verifySecretReport } from "./verify-secret-report.mjs"
+
+const historicalPasswordInUrlFingerprint = "fdaa52d87a359df716605fd46fabb0d89cf11a75:src/providers/postal/services/postal.test.ts:Password in URL:1082"
+
+test("keeps new credential URLs detectable and the historical fixture ignored", () => {
+  assert.equal(existsSync(new URL("../.gitlab/secret-detection-ruleset.toml", import.meta.url)), false)
+  assert.match(readFileSync(new URL("../.gitlab-ci.yml", import.meta.url), "utf8"), /template: Jobs\/Secret-Detection\.latest\.gitlab-ci\.yml/)
+
+  const ignoreEntries = readFileSync(new URL("../.gitleaksignore", import.meta.url), "utf8")
+    .split(/\r?\n/u)
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith("#"))
+  assert.deepEqual(ignoreEntries, [historicalPasswordInUrlFingerprint])
+
+  const futurePassword = "future-fixture-password"
+  const futureCredentialUrl = ["https://future-fixture-user:", futurePassword, "@example.test"].join("")
+  const futureFingerprint = `${"1".repeat(40)}:scripts/fixtures/future-password-in-url.txt:Password in URL:1`
+  assert.equal(new URL(futureCredentialUrl).password, futurePassword)
+  assert.equal(ignoreEntries.includes(futureFingerprint), false)
+})
+
 const valid = { version: "15.2.1", scan: { type: "secret_detection", status: "success" }, vulnerabilities: [] }
 test("accepts successful empty scanner report", () => assert.equal(verifySecretReport(valid), 0))
 for (const invalid of [undefined, {}, { ...valid, vulnerabilities: null }, { ...valid, vulnerabilities: [{}] }, { ...valid, scan: { type: "secret_detection", status: "failure" } }, { ...valid, version: null }]) {
