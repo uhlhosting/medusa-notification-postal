@@ -33,6 +33,7 @@ const createFakeService = (seed?: Partial<Row>) => {
   const created: Record<string, unknown>[] = []
   const updated: Record<string, unknown>[] = []
   return {
+    rows,
     created,
     updated,
     service: {
@@ -42,6 +43,8 @@ const createFakeService = (seed?: Partial<Row>) => {
       },
       updatePostalSettings: async (data: Record<string, unknown>) => {
         updated.push(data)
+        const row = rows.find((candidate) => candidate.id === data.id)
+        if (row) Object.assign(row, data)
       },
     },
   }
@@ -133,6 +136,22 @@ test("a persisted row leaves the operator environment unchanged", async () => {
   })
 })
 
+test("clears an unsafe persisted base URL during boot", async () => {
+  await withCleanEnv(async () => {
+    const { container, warnings } = createContainer()
+    const { service, rows, updated } = createFakeService({
+      base_url: "https://synthetic-user:synthetic-password@postal.example.test",
+    })
+
+    await syncPostalSettingsLoader({ container } as never, undefined, () => service)
+
+    assert.deepEqual(updated, [{ id: POSTAL_SETTINGS_ID, base_url: "" }])
+    assert.equal(rows[0].base_url, "")
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /Removed an unsafe persisted base URL/)
+  })
+})
+
 test("retains pending_restart until the actual provider acknowledges its snapshot", async () => {
   await withCleanEnv(async () => {
     const { container } = createContainer()
@@ -160,6 +179,23 @@ test("seeds a row from the environment when none exists", async () => {
     assert.equal(created[0].from_address, "env@example.test")
     assert.equal(created[0].base_url, "https://env.example.test")
     assert.equal(created[0].pending_restart, false)
+  })
+})
+
+test("does not seed an unsafe environment base URL", async () => {
+  await withCleanEnv(async () => {
+    const { container, warnings } = createContainer()
+    const { service, created } = createFakeService()
+    process.env.POSTAL_FROM = "env@example.test"
+    process.env.POSTAL_BASE_URL =
+      "https://synthetic-user:synthetic-password@postal.example.test"
+
+    await syncPostalSettingsLoader({ container } as never, undefined, () => service)
+
+    assert.equal(created.length, 1)
+    assert.equal(created[0].base_url, "")
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /Ignored an unsafe POSTAL_BASE_URL/)
   })
 })
 

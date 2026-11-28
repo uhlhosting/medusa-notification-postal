@@ -1,5 +1,6 @@
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
 import { MedusaError } from "@medusajs/framework/utils"
+import { isSafePostalBaseUrl } from "../../modules/postal/base-url"
 import {
   POSTAL_SETTINGS_ID,
   resolvePostalModule,
@@ -10,21 +11,39 @@ import type {
   PostalSettingRecord,
 } from "../../modules/postal/settings"
 import {
+  assertValidPostalBaseUrl,
   persistPostalSettings,
   retrievePostalSettingRecord,
   toPublicPostalSettings,
 } from "../../modules/postal/settings"
 
-type SavePostalSettingsCompensation = {
+export type SavePostalSettingsCompensation = {
   existing: PostalSettingRecord | null
 }
+
+export const validatePostalSettingsInput = (payload: PostalSettingsInput) => {
+  assertValidPostalBaseUrl(payload.base_url)
+}
+
+const withoutUnsafeBaseUrl = (
+  existing: PostalSettingRecord
+): PostalSettingRecord =>
+  existing.base_url && !isSafePostalBaseUrl(existing.base_url)
+    ? { ...existing, base_url: "" }
+    : existing
+
+export const createSavePostalSettingsCompensation = (
+  existing: PostalSettingRecord | null
+): SavePostalSettingsCompensation => ({
+  existing: existing ? withoutUnsafeBaseUrl(existing) : null,
+})
 
 export const restorePostalSettings = async (
   service: PostalSettingService,
   compensation: SavePostalSettingsCompensation
 ) => {
   if (compensation.existing) {
-    const existing = compensation.existing
+    const existing = withoutUnsafeBaseUrl(compensation.existing)
     await service.updatePostalSettings({
       id: existing.id,
       auth_type: existing.auth_type,
@@ -71,6 +90,7 @@ const requirePostalService = (
 export const savePostalSettingsStep = createStep(
   "save-postal-settings",
   async (payload: PostalSettingsInput, { container }) => {
+    validatePostalSettingsInput(payload)
     const service = requirePostalService(
       resolvePostalModule<PostalSettingService>(container)
     )
@@ -79,7 +99,10 @@ export const savePostalSettingsStep = createStep(
 
     // Step output is persisted by the workflow engine — return the public
     // DTO so POSTAL_API_KEY / POSTAL_WEBHOOK_TOKEN never enter workflow state.
-    return new StepResponse(toPublicPostalSettings(settings), { existing })
+    return new StepResponse(
+      toPublicPostalSettings(settings),
+      createSavePostalSettingsCompensation(existing)
+    )
   },
   async (
     compensation: SavePostalSettingsCompensation | undefined,

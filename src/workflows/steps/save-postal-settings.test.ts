@@ -5,7 +5,11 @@ import type {
   PostalSettingRecord,
   PostalSettingService,
 } from "../../modules/postal/settings"
-import { restorePostalSettings } from "./save-postal-settings"
+import {
+  createSavePostalSettingsCompensation,
+  restorePostalSettings,
+  validatePostalSettingsInput,
+} from "./save-postal-settings"
 
 const existing: PostalSettingRecord = {
   id: POSTAL_SETTINGS_ID,
@@ -48,4 +52,34 @@ test("settings compensation removes a row created by the workflow", async () => 
 
   assert.deepEqual(updates, [])
   assert.deepEqual(deletes, [POSTAL_SETTINGS_ID])
+})
+
+test("settings compensation never stores or restores an unsafe base URL", async () => {
+  const unsafe = {
+    ...existing,
+    base_url: "https://synthetic-user:synthetic-password@postal.example.com",
+  }
+  const compensation = createSavePostalSettingsCompensation(unsafe)
+
+  assert.equal(compensation.existing?.base_url, "")
+
+  const { service, updates } = createService()
+  await restorePostalSettings(service, { existing: unsafe })
+  assert.equal(updates[0].base_url, "")
+})
+
+test("workflow validation rejects unsafe base URLs before persistence", () => {
+  assert.throws(
+    () => validatePostalSettingsInput({
+      base_url: "https://postal.example.com?token=synthetic",
+    }),
+    /without credentials, query or fragment/
+  )
+})
+
+test("workflow validation preserves valid URLs and blank clears", () => {
+  assert.doesNotThrow(() => validatePostalSettingsInput({
+    base_url: "https://postal.example.com/server",
+  }))
+  assert.doesNotThrow(() => validatePostalSettingsInput({ base_url: "" }))
 })

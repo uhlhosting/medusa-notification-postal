@@ -19,6 +19,7 @@ import { isSingleEmailAddress } from "../address"
 // The webhook side matches this exact prefix to attribute callbacks back to the
 // plugin, so writer and reader must share one definition.
 import { POSTAL_WEBHOOK_TAG_PREFIX } from "../../../modules/postal/webhooks"
+import { isSafePostalBaseUrl } from "../../../modules/postal/base-url"
 
 const CRLF_REGEX = /[\r\n]/
 
@@ -238,7 +239,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
         "Postal 'base_url' must be a valid absolute URL"
       )
     }
-    if ((parsedBaseUrl.protocol !== "http:" && parsedBaseUrl.protocol !== "https:") || parsedBaseUrl.username || parsedBaseUrl.password || parsedBaseUrl.search || parsedBaseUrl.hash) {
+    if (!isSafePostalBaseUrl(baseUrl)) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
         "Postal 'base_url' must use http/https without credentials, query or fragment"

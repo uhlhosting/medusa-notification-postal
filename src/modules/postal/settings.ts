@@ -1,5 +1,6 @@
 import { POSTAL_SETTINGS_ID } from "./constants"
 import { MedusaError } from "@medusajs/framework/utils"
+import { isSafePostalBaseUrl } from "./base-url"
 
 export { POSTAL_PLUGIN_MODULE, POSTAL_SETTINGS_ID } from "./constants"
 
@@ -104,11 +105,34 @@ const buildSnapshot = (
 
 export const toPublicPostalSettings = (
   settings: PostalSettingsSnapshot
-): PostalPublicSettingsSnapshot => ({
-  ...settings,
-  api_key: "",
-  webhook_token: "",
-})
+): PostalPublicSettingsSnapshot => {
+  const baseUrl = settings.base_url && isSafePostalBaseUrl(settings.base_url)
+    ? settings.base_url
+    : null
+
+  return {
+    ...settings,
+    base_url: baseUrl,
+    api_key: "",
+    webhook_token: "",
+    configured: {
+      ...settings.configured,
+      base_url: Boolean(baseUrl) && settings.configured.base_url,
+    },
+  }
+}
+
+export const assertValidPostalBaseUrl = (
+  value: string | null | undefined
+) => {
+  const baseUrl = sanitizeValue(value)
+  if (baseUrl && !isSafePostalBaseUrl(baseUrl)) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "Postal 'base_url' must use http/https without credentials, query or fragment"
+    )
+  }
+}
 
 export const retrievePostalSettingRecord = async (
   service: PostalSettingService | null | undefined
@@ -195,6 +219,10 @@ export const persistPostalSettings = async (
     test_to: resolveField(payload.test_to, existing?.test_to),
     pending_restart: true,
   }
+
+  // Keep the persistence boundary safe even when it is called outside the
+  // admin route or an old invalid row is retained by an omitted field.
+  assertValidPostalBaseUrl(next.base_url)
 
   if (service.persistPostalSettingsRevision) {
     await service.persistPostalSettingsRevision({ id: POSTAL_SETTINGS_ID, ...next }, Boolean(existing))
