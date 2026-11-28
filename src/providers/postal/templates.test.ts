@@ -96,6 +96,14 @@ test("resolvePostalTemplate ignores html comments containing markup examples", (
   assert.equal(resolved.text, "Hello world")
 })
 
+test("resolvePostalTemplate ignores comment markers inside quoted attributes", () => {
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: "<div data-note=\"><!--\">visible</div>",
+  })
+
+  assert.equal(resolved.text, "visible")
+})
+
 test("resolvePostalTemplate preserves unterminated tag prefixes as visible text", () => {
   for (const html of [
     "<".repeat(256),

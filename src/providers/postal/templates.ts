@@ -136,6 +136,43 @@ const readHtmlCommentEnd = (value: string, tagStart: number) => {
   return closeStart === -1 ? value.length : closeStart + 3
 }
 
+const findHtmlTagEnd = (value: string, tagStart: number) => {
+  let quote: string | null = null
+  let afterEquals = false
+
+  for (let cursor = tagStart + 1; cursor < value.length; cursor += 1) {
+    const char = value[cursor]
+    if (quote) {
+      if (char === quote) {
+        quote = null
+      }
+      continue
+    }
+
+    if (afterEquals) {
+      if (isHtmlWhitespace(char)) {
+        continue
+      }
+      if (char === "\"" || char === "'") {
+        quote = char
+        afterEquals = false
+        continue
+      }
+      afterEquals = false
+    }
+
+    if (char === "=") {
+      afterEquals = true
+      continue
+    }
+    if (char === ">") {
+      return cursor
+    }
+  }
+
+  return -1
+}
+
 const stripHtmlTags = (value: string) => {
   const text: string[] = []
   let cursor = 0
@@ -174,7 +211,7 @@ const stripHtmlTags = (value: string) => {
       continue
     }
 
-    const tagEnd = value.indexOf(">", tagStart + 1)
+    const tagEnd = findHtmlTagEnd(value, tagStart)
     if (tagEnd === -1) {
       text.push(value.slice(tagStart))
       break
