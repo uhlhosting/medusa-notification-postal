@@ -16,9 +16,24 @@ const logger = {
   debug: () => undefined,
 }
 
-const createService = () =>
+const createService = (bootTestRecipient?: string) =>
   new PostalNotificationService(
-    { logger },
+    {
+      logger,
+      postalPlugin: bootTestRecipient === undefined
+        ? undefined
+        : {
+            bootSettings: {
+              id: "postal",
+              auth_type: "smtp-api",
+              from_address: "",
+              base_url: "https://postal.example.com/",
+              test_to: bootTestRecipient,
+              pending_restart: false,
+            },
+            acknowledgeBootSettings: async () => true,
+          } as never,
+    },
     {
       from: "ops@example.com",
       base_url: "https://postal.example.com/",
@@ -821,6 +836,29 @@ test("sandbox redirects every recipient and records who they were", async () => 
   assert.equal(body.subject, "[sandbox: customer@example.com +3] Ihre Bestellung")
 })
 
+test("sandbox uses the persisted boot recipient when the environment is empty", async () => {
+  const service = createService(" persisted-sandbox@example.com ")
+  const calls = captureSend()
+
+  await withEnv(
+    { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: undefined },
+    async () => {
+      await service.send({
+        to: ["customer@example.com"],
+        provider_data: {
+          subject: "Ihre Bestellung",
+          cc: ["cc@example.com"],
+          bcc: "bcc@example.com",
+        },
+      } as never)
+    }
+  )
+
+  assert.deepEqual(calls[0]?.body.to, ["persisted-sandbox@example.com"])
+  assert.equal(calls[0]?.body.cc, undefined)
+  assert.equal(calls[0]?.body.bcc, undefined)
+})
+
 test("a caller cannot forge or overwrite the sandbox headers", async () => {
   const service = createService()
   const calls = captureSend()
@@ -865,24 +903,47 @@ test("sandbox leaves recipients alone when it is off", async () => {
   assert.equal(calls[0]?.body.headers?.["X-Postal-Sandbox"], undefined)
 })
 
-test("sandbox without a recipient sends as addressed rather than failing", async () => {
+test("sandbox without a recipient fails before transport", async () => {
   const service = createService()
   const calls = captureSend()
 
   await withEnv(
     { POSTAL_SANDBOX: "true", POSTAL_TEST_TO: "" },
     async () => {
-      await service.send({
-        to: ["customer@example.com"],
-        provider_data: { subject: "Ihre Bestellung" },
-      } as never)
+      await assert.rejects(
+        service.send({
+          to: ["customer@example.com"],
+          provider_data: { subject: "Ihre Bestellung" },
+        } as never),
+        /requires one plain ASCII test recipient/
+      )
     }
   )
 
-  // Refusing here would leave a misconfigured environment unable to send at
-  // all; the provider logs the misconfiguration instead.
-  assert.deepEqual(calls[0]?.body.to, ["customer@example.com"])
-  assert.equal(calls[0]?.body.headers?.["X-Postal-Sandbox"], undefined)
+  assert.equal(calls.length, 0)
+})
+
+test("sandbox rejects an invalid test recipient before transport", async () => {
+  const service = createService()
+  const calls = captureSend()
+
+  await withEnv(
+    {
+      POSTAL_SANDBOX: "true",
+      POSTAL_TEST_TO: "sandbox@example.com\r\nBcc: attacker@example.com",
+    },
+    async () => {
+      await assert.rejects(
+        service.send({
+          to: ["customer@example.com"],
+          provider_data: { subject: "Ihre Bestellung" },
+        } as never),
+        /requires one plain ASCII test recipient/
+      )
+    }
+  )
+
+  assert.equal(calls.length, 0)
 })
 
 test("sandbox refuses a recipient that would inject a header", async () => {
