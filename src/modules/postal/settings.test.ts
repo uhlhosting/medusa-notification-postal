@@ -183,7 +183,7 @@ test("persistPostalSettings rejects unsafe base URLs before writing", async () =
     const service = createFakeService()
     await assert.rejects(
       persistPostalSettings(service, { base_url }),
-      /without credentials, query or fragment/
+      /without credentials, query, fragment or control characters/
     )
     assert.equal(service.rows.size, 0)
   }

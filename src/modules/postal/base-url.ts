@@ -3,6 +3,9 @@ export const isSafePostalBaseUrl = (value: string): boolean => {
   if (!candidate) {
     return false
   }
+  if (/[\u0000-\u001f\u007f]/.test(candidate)) {
+    return false
+  }
 
   try {
     const url = new URL(candidate)

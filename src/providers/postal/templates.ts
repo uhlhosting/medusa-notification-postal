@@ -1028,6 +1028,11 @@ export const normalizePostalCustomArgs = (
   )
 }
 
+const RFC5322_SPECIALS = /[()<>[\]:;@\\,."]/
+
+const formatDisplayName = (name: string) =>
+  RFC5322_SPECIALS.test(name) ? `"${name.replace(/(["\\])/g, "\\$1")}"` : name
+
 export const resolvePostalSender = (
   identity: PostalSenderIdentity = {},
   fallbackFrom = ""
@@ -1036,7 +1041,7 @@ export const resolvePostalSender = (
   const fromName = String(identity.from_name || "").trim()
   const replyTo = String(identity.reply_to || "").trim()
 
-  const formattedFrom = fromName ? `${fromName} <${from}>` : from
+  const formattedFrom = fromName ? `${formatDisplayName(fromName)} <${from}>` : from
 
   return {
     from: formattedFrom,

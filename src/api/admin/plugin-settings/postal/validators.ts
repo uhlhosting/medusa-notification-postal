@@ -8,7 +8,7 @@ const optionalEmail = z.string().trim().max(254).refine(
 
 const optionalHttpUrl = z.string().trim().max(2048).refine((value) => {
   return !value || isSafePostalBaseUrl(value)
-}, "Must use http or https without credentials, query or fragment")
+}, "Must use http or https without credentials, query, fragment or control characters")
 
 export const postalSettingsDataSchema = z.object({
   auth_type: z.literal("smtp-api").optional(),

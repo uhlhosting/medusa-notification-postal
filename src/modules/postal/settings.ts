@@ -129,7 +129,7 @@ export const assertValidPostalBaseUrl = (
   if (baseUrl && !isSafePostalBaseUrl(baseUrl)) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
-      "Postal 'base_url' must use http/https without credentials, query or fragment"
+      "Postal 'base_url' must use http/https without credentials, query, fragment or control characters"
     )
   }
 }

@@ -73,7 +73,7 @@ test("workflow validation rejects unsafe base URLs before persistence", () => {
     () => validatePostalSettingsInput({
       base_url: "https://postal.example.com?token=synthetic",
     }),
-    /without credentials, query or fragment/
+    /without credentials, query, fragment or control characters/
   )
 })
 

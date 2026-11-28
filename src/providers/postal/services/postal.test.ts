@@ -957,6 +957,30 @@ test("a caller cannot forge or overwrite the sandbox headers", async () => {
   assert.equal(calls[0]?.body.headers["X-Postal-Sandbox"], "true")
 })
 
+test("a caller cannot smuggle sandbox headers in another letter case or with underscores", async () => {
+  const service = createService()
+  const calls = captureSend()
+  await withEnv({ POSTAL_SANDBOX: "true", POSTAL_TEST_TO: "sandbox@example.com" }, async () => {
+    await service.send({ to: ["customer@example.com"], provider_data: { subject: "S", headers: {
+      "x-postal-sandbox-to": "someone-else@forged.example", "X-POSTAL-SANDBOX": "false",
+      "X-Postal_Sandbox-Cc": "cc@forged.example", "X-Trace-Id": "kept" } } } as never)
+  })
+  const sandboxNames = Object.keys(calls[0]?.body.headers ?? {}).filter((name) =>
+    name.toLowerCase().replace(/_/g, "-").startsWith("x-postal-sandbox"))
+  assert.deepEqual(sandboxNames.sort(), ["X-Postal-Sandbox", "X-Postal-Sandbox-To"])
+  assert.equal(calls[0]?.body.headers["X-Postal-Sandbox-To"], "customer@example.com")
+  assert.equal(calls[0]?.body.headers["X-Trace-Id"], "kept")
+})
+
+test("a message outside sandbox mode cannot claim X-Postal-Sandbox", async () => {
+  const service = createService()
+  const calls = captureSend()
+  await withEnv({ POSTAL_SANDBOX: "false" }, async () => {
+    await service.send({ to: ["customer@example.com"], provider_data: { subject: "S", headers: { "x-postal-sandbox": "true" } } } as never)
+  })
+  assert.equal(calls[0]?.body.headers?.["x-postal-sandbox"], undefined)
+})
+
 test("sandbox leaves recipients alone when it is off", async () => {
   const service = createService()
   const calls = captureSend()
@@ -1217,6 +1241,7 @@ test("send keeps one valid Reply-To header, and a valid reply_to replaces any ca
   assert.deepEqual(replyToHeaders(calls[0]?.body.headers), [
     ["Reply-To", "enquirer@example.com"],
   ])
+  assert.equal(calls[0]?.body.reply_to, "enquirer@example.com", "reply_to[0]")
 
   await service.send({
     to: ["staff@example.com"],
@@ -1229,6 +1254,7 @@ test("send keeps one valid Reply-To header, and a valid reply_to replaces any ca
   assert.deepEqual(replyToHeaders(calls[1]?.body.headers), [
     ["Reply-To", "first@example.com"],
   ])
+  assert.equal(calls[1]?.body.reply_to, "first@example.com", "reply_to[1]")
 
   await service.send({
     to: ["staff@example.com"],
@@ -1356,6 +1382,8 @@ for (const base_url of [
   "http://10.0.0.1", "http://172.16.0.1", "http://192.168.1.1",
   "http://169.254.1.1", "http://[::1]", "http://[fd00::1]",
   "http://[fe80::1]", "http://[::ffff:127.0.0.1]",
+  "http://localhost..", "http://foo.localhost..",
+  "http://[::127.0.0.1]", "http://[::ffff:0:a00:1]", "http://[64:ff9b::a00:1]", "http://[64:ff9b::7f00:1]",
 ]) {
   test(`fetchPostalApi refuses a local literal destination before fetch (${base_url})`, async () => {
     let calls = 0
