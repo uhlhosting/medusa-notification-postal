@@ -729,7 +729,6 @@ test("helper methods normalize addresses, attachments, and health snapshots", ()
   const service = createService()
   const normalizeEmails = (service as any).normalizeEmails.bind(service)
   const normalizeAttachments = (service as any).normalizeAttachments.bind(service)
-  const stripHtml = (service as any).stripHtml.bind(service)
   const getFirstRecipientMessage = (service as any).getFirstRecipientMessage.bind(service)
   const normalizePostalLookupId = (service as any).normalizePostalLookupId.bind(service)
 
@@ -752,7 +751,6 @@ test("helper methods normalize addresses, attachments, and health snapshots", ()
       },
     ]
   )
-  assert.equal(stripHtml("<p>Hello <strong>world</strong></p>"), "Hello world")
   assert.equal(getFirstRecipientMessage(null), null)
   assert.deepEqual(
     getFirstRecipientMessage({
@@ -789,6 +787,22 @@ const captureSend = () => {
 
   return calls
 }
+
+test("send does not recover comment text when html strips empty", async () => {
+  const service = createService()
+  const calls = captureSend()
+
+  await service.send({
+    to: ["user@example.com"],
+    content: {
+      subject: "Comment-only notification",
+      html: "<!-- 2 > hidden -->",
+    },
+    template: "order-placed",
+  } as never)
+
+  assert.equal(calls[0]?.body.plain_body, undefined)
+})
 
 const withEnv = async (
   env: Record<string, string | undefined>,

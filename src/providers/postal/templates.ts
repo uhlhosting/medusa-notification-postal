@@ -173,7 +173,7 @@ const findHtmlTagEnd = (value: string, tagStart: number) => {
   return -1
 }
 
-const stripHtmlTags = (value: string) => {
+export const stripPostalHtml = (value: string) => {
   const text: string[] = []
   let cursor = 0
   let rawTextTag: RawTextTag | null = null
@@ -645,8 +645,8 @@ export const resolvePostalTemplate = (
   const text = contentText
     ? contentText
     : contentHtml
-      ? stripHtmlTags(contentHtml)
-      : defaults.text || stripHtmlTags(defaults.html || "")
+      ? stripPostalHtml(contentHtml)
+      : defaults.text || stripPostalHtml(defaults.html || "")
   const html = normalizeTemplateHtml(
     contentHtml,
     text || defaults.text || "",
