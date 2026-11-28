@@ -368,7 +368,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     const contentHtml = content?.html || providerData.html
     if (
       typeof contentHtml === "string" &&
-      contentHtml.length > POSTAL_MAX_HTML_LENGTH
+      Buffer.byteLength(contentHtml, "utf8") > POSTAL_MAX_HTML_LENGTH
     ) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,

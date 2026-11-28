@@ -123,6 +123,19 @@ const closesRawTextTag = (
   )
 }
 
+const readHtmlCommentEnd = (value: string, tagStart: number) => {
+  if (
+    value[tagStart + 1] !== "!" ||
+    value[tagStart + 2] !== "-" ||
+    value[tagStart + 3] !== "-"
+  ) {
+    return null
+  }
+
+  const closeStart = value.indexOf("-->", tagStart + 2)
+  return closeStart === -1 ? value.length : closeStart + 3
+}
+
 const stripHtmlTags = (value: string) => {
   const text: string[] = []
   let cursor = 0
@@ -154,6 +167,12 @@ const stripHtmlTags = (value: string) => {
       break
     }
     text.push(value.slice(cursor, tagStart), " ")
+
+    const commentEnd = readHtmlCommentEnd(value, tagStart)
+    if (commentEnd !== null) {
+      cursor = commentEnd
+      continue
+    }
 
     const tagEnd = value.indexOf(">", tagStart + 1)
     if (tagEnd === -1) {

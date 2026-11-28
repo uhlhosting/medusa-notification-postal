@@ -88,6 +88,14 @@ test("resolvePostalTemplate omits style and script bodies from derived text", ()
   assert.equal(resolved.text, "Hello & team")
 })
 
+test("resolvePostalTemplate ignores html comments containing markup examples", () => {
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: "<p>Hello</p><!-- 2 > 1 and <style> is only an example --><p>world</p>",
+  })
+
+  assert.equal(resolved.text, "Hello world")
+})
+
 test("resolvePostalTemplate preserves unterminated tag prefixes as visible text", () => {
   for (const html of [
     "<".repeat(256),
@@ -107,6 +115,25 @@ test("resolvePostalTemplate preserves explicit text beside malformed html", () =
   })
 
   assert.equal(resolved.html, html)
+  assert.equal(resolved.text, "Explicit plain body")
+})
+
+test("resolvePostalTemplate does not parse html when explicit text is present", () => {
+  const htmlProbe = {
+    trim() {
+      return this
+    },
+    get length() {
+      throw new Error("HTML fallback must not be parsed")
+    },
+  } as unknown as string
+
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: htmlProbe,
+    text: "Explicit plain body",
+  })
+
+  assert.equal(resolved.html, htmlProbe)
   assert.equal(resolved.text, "Explicit plain body")
 })
 

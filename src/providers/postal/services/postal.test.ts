@@ -241,6 +241,23 @@ test("send rejects oversized HTML from either content source before transport", 
       } as never),
     /Postal notification HTML exceeds the 2 MiB limit/
   )
+
+  const oversizedUtf8Html = "é".repeat(POSTAL_MAX_HTML_LENGTH)
+  assert.equal(oversizedUtf8Html.length, POSTAL_MAX_HTML_LENGTH)
+  assert.equal(Buffer.byteLength(oversizedUtf8Html, "utf8"), POSTAL_MAX_HTML_LENGTH * 2)
+  await assert.rejects(
+    () =>
+      service.send({
+        to: ["user@example.com"],
+        content: {
+          subject: "Order confirmation",
+          html: oversizedUtf8Html,
+          text: "Explicit plain body",
+        },
+        template: "order-placed",
+      } as never),
+    /Postal notification HTML exceeds the 2 MiB limit/
+  )
   assert.equal(transportCalled, false)
 })
 
