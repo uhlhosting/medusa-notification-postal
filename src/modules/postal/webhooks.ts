@@ -35,22 +35,6 @@ export type PostalWebhookActivity = Pick<
 
 export const POSTAL_WEBHOOK_TAG_PREFIX = "uhlhosting.medusa-notification-postal:"
 
-const isPostgresUniqueViolation = (error: unknown): boolean => {
-  const visited = new Set<unknown>()
-  let current = error
-
-  while (current && typeof current === "object" && !visited.has(current)) {
-    visited.add(current)
-    const record = current as Record<string, unknown>
-    if (record.code === "23505" || (record.type === MedusaError.Types.INVALID_DATA && typeof record.message === "string" && /^Postal webhook events with replay_key: [a-f0-9]{64}, already exists\.$/.test(record.message))) {
-      return true
-    }
-    current = record.cause || record.driverException || record.parent
-  }
-
-  return false
-}
-
 // Minimal shape of the generated module service methods this file relies on.
 export type PostalWebhookEventService = {
   listPostalWebhookEvents: (
@@ -529,13 +513,12 @@ export const recordPreparedPostalWebhookEvent = async (
       payload: {},
     })
   } catch (error: unknown) {
-    if (isPostgresUniqueViolation(error)) {
-      const existing = await service.listPostalWebhookEvents(
-        { replay_key: event.replay_key },
-        { take: 1 }
-      )
-      if (existing?.length) return { ...existing[0], duplicate: true }
-    }
+    // Medusa's dbErrorMapper strips the pg code, so a replay is confirmed by
+    // re-reading the replay key rather than by parsing the error.
+    const existing = await service
+      .listPostalWebhookEvents({ replay_key: event.replay_key }, { take: 1 })
+      .catch(() => null)
+    if (existing?.length) return { ...existing[0], duplicate: true }
     throw error
   }
 
