@@ -94,6 +94,9 @@ type PostalNotificationProviderData = {
 const POSTAL_DEFAULT_TIMEOUT_MS = 10000
 const POSTAL_MIN_TIMEOUT_MS = 1000
 const POSTAL_MAX_TIMEOUT_MS = 60000
+// Matches the admin send-test schema while also protecting every notification
+// caller that reaches the provider through another workflow.
+export const POSTAL_MAX_HTML_LENGTH = 2_097_152
 
 const blockedPostalAddresses = new BlockList()
 for (const [address, prefix, family] of [
@@ -325,6 +328,16 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     }
     const providerData = this.resolveProviderData(notification)
     const content = notification.content || {}
+    const contentHtml = content?.html || providerData.html
+    if (
+      typeof contentHtml === "string" &&
+      contentHtml.length > POSTAL_MAX_HTML_LENGTH
+    ) {
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Postal notification HTML exceeds the 2 MiB limit"
+      )
+    }
     const to = this.normalizeEmails(notification.to)
     const cc = this.normalizeEmails(providerData.cc)
     const bcc = this.normalizeEmails(providerData.bcc)
@@ -367,7 +380,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
 
     const template = resolvePostalTemplate(notification.template, {
       subject: content?.subject || providerData.subject,
-      html: content?.html || providerData.html,
+      html: contentHtml,
       text: content?.text || providerData.text,
     })
 

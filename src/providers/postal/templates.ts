@@ -58,12 +58,115 @@ const TEST_TO = "recipient@example.com"
 
 const normalizeWhitespace = (value: string) => value.trim().replace(/\s+/g, " ")
 
-const stripHtmlTags = (value: string) =>
-  normalizeWhitespace(
-    value
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<[^>]+>/g, " ")
+type RawTextTag = "style" | "script"
+
+const isHtmlWhitespace = (value?: string) =>
+  value === " " ||
+  value === "\t" ||
+  value === "\n" ||
+  value === "\r" ||
+  value === "\f"
+
+const isHtmlTagNameCharacter = (value?: string) => {
+  if (!value) {
+    return false
+  }
+
+  const code = value.charCodeAt(0)
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    value === ":" ||
+    value === "-"
+  )
+}
+
+const readRawTextTag = (
+  value: string,
+  tagStart: number,
+  tagEnd: number
+): RawTextTag | null => {
+  let cursor = tagStart + 1
+  while (cursor < tagEnd && isHtmlWhitespace(value[cursor])) {
+    cursor += 1
+  }
+  if (value[cursor] === "/" || value[cursor] === "!" || value[cursor] === "?") {
+    return null
+  }
+
+  const nameStart = cursor
+  while (cursor < tagEnd && isHtmlTagNameCharacter(value[cursor])) {
+    cursor += 1
+  }
+  const tagName = value.slice(nameStart, cursor).toLowerCase()
+  return tagName === "style" || tagName === "script" ? tagName : null
+}
+
+const closesRawTextTag = (
+  value: string,
+  tagStart: number,
+  rawTextTag: RawTextTag
+) => {
+  if (value[tagStart] !== "<" || value[tagStart + 1] !== "/") {
+    return false
+  }
+
+  let cursor = tagStart + 2
+  while (isHtmlWhitespace(value[cursor])) {
+    cursor += 1
+  }
+  const nameEnd = cursor + rawTextTag.length
+  return (
+    value.slice(cursor, nameEnd).toLowerCase() === rawTextTag &&
+    (value[nameEnd] === ">" || isHtmlWhitespace(value[nameEnd]))
+  )
+}
+
+const stripHtmlTags = (value: string) => {
+  const text: string[] = []
+  let cursor = 0
+  let rawTextTag: RawTextTag | null = null
+
+  // All searches start at the monotonically increasing cursor. Malformed or
+  // unterminated tags therefore require one bounded scan, not repeated suffix
+  // rescans from every possible match position.
+  while (cursor < value.length) {
+    if (rawTextTag) {
+      if (!closesRawTextTag(value, cursor, rawTextTag)) {
+        cursor += 1
+        continue
+      }
+
+      const tagEnd = value.indexOf(">", cursor + 2)
+      if (tagEnd === -1) {
+        break
+      }
+      text.push(" ")
+      rawTextTag = null
+      cursor = tagEnd + 1
+      continue
+    }
+
+    const tagStart = value.indexOf("<", cursor)
+    if (tagStart === -1) {
+      text.push(value.slice(cursor))
+      break
+    }
+    text.push(value.slice(cursor, tagStart), " ")
+
+    const tagEnd = value.indexOf(">", tagStart + 1)
+    if (tagEnd === -1) {
+      text.push(value.slice(tagStart))
+      break
+    }
+    rawTextTag = readRawTextTag(value, tagStart, tagEnd)
+    cursor = tagEnd + 1
+  }
+
+  return normalizeWhitespace(
+    text
+      .join("")
       .replace(/&nbsp;/gi, " ")
       .replace(/&amp;/gi, "&")
       .replace(/&lt;/gi, "<")
@@ -71,6 +174,7 @@ const stripHtmlTags = (value: string) =>
       .replace(/&#39;/gi, "'")
       .replace(/&quot;/gi, "\"")
   )
+}
 
 const buildRichHtmlTemplate = (
   eyebrow: string,
@@ -179,11 +283,6 @@ const buildModernFallbackHtml = (subject: string, text: string) => {
     "This is an automatically generated HTML fallback so the message still renders well in clients that prefer rich formatting.",
     safeSubject
   )
-}
-
-const normalizeTemplateText = (value: string, fallback = "") => {
-  const normalized = value.trim()
-  return normalized || fallback
 }
 
 const normalizeTemplateHtml = (value: string, fallback: string, subject: string) => {
@@ -487,12 +586,11 @@ export const resolvePostalTemplate = (
   const subject = content.subject?.trim() || defaults.subject
   const contentHtml = content.html?.trim() || ""
   const contentText = content.text?.trim() || ""
-  const text = normalizeTemplateText(
-    contentText,
-    contentHtml
+  const text = contentText
+    ? contentText
+    : contentHtml
       ? stripHtmlTags(contentHtml)
       : defaults.text || stripHtmlTags(defaults.html || "")
-  )
   const html = normalizeTemplateHtml(
     contentHtml,
     text || defaults.text || "",
