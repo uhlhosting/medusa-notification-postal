@@ -393,3 +393,21 @@ test("resolvePostalTemplate treats inherited object keys as unknown templates", 
     assert.equal(resolvePostalTemplate(name).subject, "Notification", name)
   }
 })
+
+test("resolvePostalTemplate decodes double-encoded entities only once", () => {
+  // &amp; is decoded last, so "&amp;lt;" stays the literal text "&lt;".
+  assert.equal(
+    resolvePostalTemplate("custom-template", {
+      subject: "S",
+      html: "<p>&amp;lt;b&amp;gt; &amp;amp;</p>",
+    }).text,
+    "&lt;b&gt; &amp;"
+  )
+  assert.equal(
+    resolvePostalTemplate("custom-template", {
+      subject: "S",
+      html: "<p>&amp;quot;q&amp;quot;</p>",
+    }).text,
+    "&quot;q&quot;"
+  )
+})
