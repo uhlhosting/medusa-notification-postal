@@ -1,4 +1,5 @@
 import type PostalPluginModuleService from "../../../modules/postal/service"
+import { Buffer } from "node:buffer"
 import { BlockList, isIP } from "node:net"
 import {
   AbstractNotificationProviderService,
@@ -127,8 +128,9 @@ type PostalNotificationProviderData = {
 const POSTAL_DEFAULT_TIMEOUT_MS = 10000
 const POSTAL_MIN_TIMEOUT_MS = 1000
 const POSTAL_MAX_TIMEOUT_MS = 60000
-// Matches the admin send-test schema while also protecting every notification
-// caller that reaches the provider through another workflow.
+// Uses the admin send-test schema's numeric cap while protecting every
+// notification caller. The provider enforces it in UTF-8 bytes because MiB is
+// a byte unit, not a UTF-16 code-unit count.
 export const POSTAL_MAX_HTML_LENGTH = 2_097_152
 
 const blockedPostalAddresses = new BlockList()
@@ -368,7 +370,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     const contentHtml = content?.html || providerData.html
     if (
       typeof contentHtml === "string" &&
-      contentHtml.length > POSTAL_MAX_HTML_LENGTH
+      Buffer.byteLength(contentHtml, "utf8") > POSTAL_MAX_HTML_LENGTH
     ) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,

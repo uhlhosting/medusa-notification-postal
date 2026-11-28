@@ -155,6 +155,15 @@ const stripHtmlTags = (value: string) => {
     }
     text.push(value.slice(cursor, tagStart), " ")
 
+    if (value.startsWith("<!--", tagStart)) {
+      const commentEnd = value.indexOf("-->", tagStart + 4)
+      if (commentEnd === -1) {
+        break
+      }
+      cursor = commentEnd + 3
+      continue
+    }
+
     const tagEnd = value.indexOf(">", tagStart + 1)
     if (tagEnd === -1) {
       text.push(value.slice(tagStart))

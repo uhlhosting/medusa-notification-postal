@@ -244,6 +244,31 @@ test("send rejects oversized HTML from either content source before transport", 
   assert.equal(transportCalled, false)
 })
 
+test("send measures the HTML limit in UTF-8 bytes", async () => {
+  const service = createService()
+  const unicodeHtml = "é".repeat(POSTAL_MAX_HTML_LENGTH)
+  let transportCalled = false
+  globalThis.fetch = (async () => {
+    transportCalled = true
+    throw new Error("transport must not be called")
+  }) as unknown as typeof fetch
+
+  await assert.rejects(
+    () =>
+      service.send({
+        to: ["user@example.com"],
+        content: {
+          subject: "Order confirmation",
+          html: unicodeHtml,
+          text: "Explicit plain body",
+        },
+        template: "order-placed",
+      } as never),
+    /Postal notification HTML exceeds the 2 MiB limit/
+  )
+  assert.equal(transportCalled, false)
+})
+
 test("send rejects CR/LF header injection in subject and recipients", async () => {
   const service = createService()
 

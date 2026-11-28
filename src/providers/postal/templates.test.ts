@@ -88,6 +88,14 @@ test("resolvePostalTemplate omits style and script bodies from derived text", ()
   assert.equal(resolved.text, "Hello & team")
 })
 
+test("resolvePostalTemplate skips html comments in derived text", () => {
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: "<p>Hello</p><!-- a > <style> example --><p>world</p>",
+  })
+
+  assert.equal(resolved.text, "Hello world")
+})
+
 test("resolvePostalTemplate preserves unterminated tag prefixes as visible text", () => {
   for (const html of [
     "<".repeat(256),
@@ -108,6 +116,35 @@ test("resolvePostalTemplate preserves explicit text beside malformed html", () =
 
   assert.equal(resolved.html, html)
   assert.equal(resolved.text, "Explicit plain body")
+})
+
+test("resolvePostalTemplate does not parse html when text is explicit", () => {
+  const html = "<style".repeat(256)
+  const originalIndexOf = String.prototype.indexOf
+  let htmlSearched = false
+  String.prototype.indexOf = function (
+    this: string,
+    searchString: string,
+    position?: number
+  ) {
+    if (this.valueOf() === html) {
+      htmlSearched = true
+    }
+    return originalIndexOf.call(this, searchString, position)
+  }
+
+  try {
+    const resolved = resolvePostalTemplate("custom-template", {
+      html,
+      text: "Explicit plain body",
+    })
+
+    assert.equal(resolved.html, html)
+    assert.equal(resolved.text, "Explicit plain body")
+  } finally {
+    String.prototype.indexOf = originalIndexOf
+  }
+  assert.equal(htmlSearched, false)
 })
 
 test("resolvePostalTemplate derives html from text when html is missing", () => {
