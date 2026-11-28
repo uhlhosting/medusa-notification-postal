@@ -33,6 +33,7 @@ import {
 import { PostalMessageDrawer } from "../../components/postal/message-drawer";
 import { sdk } from "../../lib/client";
 import { formatDateTime } from "../../lib/format";
+import { selectPostalWebhookEndpoint } from "../../lib/postal-webhook-endpoint";
 import {
   postalHealthKey,
   toPostalMessageId,
@@ -117,15 +118,6 @@ const WEBHOOK_STATUS_FALLBACK: StatusPresentation = {
   color: "grey",
   labelKey: "postal.webhooks.unknown",
 };
-
-// Fallback for when the server could not resolve an absolute callback URL: the
-// backend the dashboard talks to, or the page's own origin when it is served
-// from the same host.
-const buildPostalCallbackUrl = (token: string) =>
-  new URL(
-    `/postal/webhooks/${token}`,
-    new URL(import.meta.env.VITE_BACKEND_URL || "/", window.location.origin),
-  ).toString();
 
 const PostalAdminPage = () => {
   const { t } = useTranslation();
@@ -213,10 +205,7 @@ const PostalAdminPage = () => {
     },
   });
 
-  const webhookToken = String(webhookUrlData?.token || "").trim();
-  const webhookCallbackUrl =
-    String(webhookUrlData?.callback_url || "").trim() ||
-    (webhookToken ? buildPostalCallbackUrl(webhookToken) : "");
+  const webhookEndpoint = selectPostalWebhookEndpoint(webhookUrlData);
 
   const acceptedCount = useMemo(
     () =>
@@ -530,18 +519,25 @@ const PostalAdminPage = () => {
         description={t("postal.webhooks.endpoint_hint")}
         bodyClassName="flex flex-col gap-y-3"
       >
-        {webhookCallbackUrl ? (
-          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-            <Code className="block min-w-0 flex-1 whitespace-normal break-all">
-              {webhookCallbackUrl}
-            </Code>
-            <Copy content={webhookCallbackUrl} asChild>
-              <Button size="small" variant="secondary">
-                <SquareTwoStack />
-                {t("postal.copy_callback_url")}
-              </Button>
-            </Copy>
-          </div>
+        {webhookEndpoint.value ? (
+          <>
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+              <Code className="block min-w-0 flex-1 whitespace-normal break-all">
+                {webhookEndpoint.value}
+              </Code>
+              <Copy content={webhookEndpoint.value} asChild>
+                <Button size="small" variant="secondary">
+                  <SquareTwoStack />
+                  {t("postal.copy_callback_url")}
+                </Button>
+              </Copy>
+            </div>
+            {webhookEndpoint.isPathOnly && (
+              <Alert variant="warning">
+                {t("postal.webhooks.callback_origin_missing")}
+              </Alert>
+            )}
+          </>
         ) : (
           <Alert variant="warning">
             {t("postal.webhooks.callback_url_missing")}
