@@ -792,7 +792,7 @@ test("send does not recover comment text when html strips empty", async () => {
   const service = createService()
   const calls = captureSend()
 
-  await service.send({
+  const result = await service.send({
     to: ["user@example.com"],
     content: {
       subject: "Comment-only notification",
@@ -801,6 +801,8 @@ test("send does not recover comment text when html strips empty", async () => {
     template: "order-placed",
   } as never)
 
+  assert.deepEqual(result, { id: "msg_sandbox" })
+  assert.equal(calls.length, 1)
   assert.equal(calls[0]?.body.plain_body, undefined)
 })
 
