@@ -145,6 +145,7 @@
   "postal.webhooks.empty_heading": "Noch keine Webhook-Ereignisse",
   "postal.webhooks.empty_description": "Fügen Sie die untenstehende Callback-URL in Postal als Webhook hinzu, um hier Zustellereignisse zu sehen.",
   "postal.webhooks.endpoint_hint": "Fügen Sie in Postal einen Webhook für diesen Server hinzu, der per POST an die untenstehende URL sendet. Sie enthält ein geheimes Token und ist wie ein Passwort zu behandeln.",
+  "postal.webhooks.callback_origin_missing": "Es ist nur der Callback-Pfad verfügbar. Konfigurieren Sie MEDUSA_BACKEND_URL oder VITE_BACKEND_URL in der Backend-Umgebung, um eine absolute URL anzuzeigen.",
   "postal.webhooks.callback_url_missing": "Es ist kein Webhook-Token konfiguriert. Setzen Sie POSTAL_WEBHOOK_TOKEN in der Backend-Umgebung und starten Sie neu.",
   "postal.pagination.of": "von",
   "postal.pagination.results": "Ergebnisse",
