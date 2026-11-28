@@ -1,5 +1,5 @@
 import { asValue } from "@medusajs/framework/awilix"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 import { LoaderOptions } from "@medusajs/framework/types"
 import { POSTAL_SETTINGS_ID } from "../constants"
 import { isSafePostalBaseUrl } from "../base-url"
@@ -81,7 +81,10 @@ const syncPostalSettingsLoader = async (
         ? await service.readBootSettings()
         : refreshedRecords?.[0]
       if (record?.base_url && !isSafePostalBaseUrl(record.base_url)) {
-        throw new Error("Unsafe persisted Postal base URL could not be removed")
+        throw new MedusaError(
+          MedusaError.Types.UNEXPECTED_STATE,
+          "Unsafe persisted Postal base URL could not be removed"
+        )
       }
       logger.warn("[postal] Removed an unsafe persisted base URL during boot.")
     }
