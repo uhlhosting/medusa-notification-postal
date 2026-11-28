@@ -844,6 +844,8 @@ test("recordPostalWebhookEvent drops engagement callbacks when told to ignore th
   for (const [event, status] of [
     ["message.link_clicked", "clicked"],
     ["MessageLoaded", "loaded"],
+    ["MessageLinkClicked", "sent"],
+    ["message.loaded", "failed"],
   ]) {
     const recorded = await recordPostalWebhookEvent(
       service,
@@ -859,6 +861,17 @@ test("recordPostalWebhookEvent drops engagement callbacks when told to ignore th
   assert.equal(service.created.length, 0)
 
   // Delivery outcomes are still recorded with the option on.
+  const sent = await recordPostalWebhookEvent(
+    service,
+    {
+      event: "message.sent",
+      status: "sent",
+      message: { id: "msg_sent", recipient: "r@example.com", tag },
+    },
+    { ignoreEngagement: true }
+  )
+  assert.notEqual(sent, null)
+
   const bounced = await recordPostalWebhookEvent(
     service,
     {
@@ -869,7 +882,7 @@ test("recordPostalWebhookEvent drops engagement callbacks when told to ignore th
     { ignoreEngagement: true }
   )
   assert.notEqual(bounced, null)
-  assert.equal(service.created.length, 1)
+  assert.equal(service.created.length, 2)
 })
 
 test("recordPostalWebhookEvent keeps recording engagement callbacks by default", async () => {

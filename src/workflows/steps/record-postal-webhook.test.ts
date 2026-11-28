@@ -65,6 +65,19 @@ test("recordPostalWebhookEventStep neither stores nor emits engagement callbacks
   assert.equal(emitted.length, 0)
 })
 
+test("recordPostalWebhookEventStep neither stores nor emits contradictory engagement callbacks", async () => {
+  const { container, created, emitted } = makeWebhookContainer(true)
+
+  const { output: result } = await recordPostalWebhookEventStepHandler(
+    preparePostalWebhook({ ...engagementPayload, status: "Sent" }),
+    { container }
+  )
+
+  assert.equal(result, null)
+  assert.equal(created.length, 0)
+  assert.equal(emitted.length, 0)
+})
+
 test("recordPostalWebhookEventStep records engagement callbacks when the option is off or the service predates it", async () => {
   for (const ignore of [false, undefined]) {
     const { container, created, emitted } = makeWebhookContainer(ignore)
