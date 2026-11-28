@@ -43,6 +43,29 @@ type PostalApiResult = {
 
 type PostalApiData = Record<string, unknown>
 
+export type PostalMessageInspection = {
+  message: {
+    status: {
+      status: string | null
+    } | null
+    details: {
+      rcpt_to: string | null
+      mail_from: string | null
+      subject: string | null
+      message_id: string | null
+      timestamp: number | null
+      tag: string | null
+    } | null
+  }
+  deliveries: Array<{
+    id: number
+    status: string | null
+    details: string | null
+    output: string | null
+    timestamp: number | null
+  }>
+}
+
 // Postal answers most endpoints with an object in `data`, but
 // `messages/deliveries` answers with an array (an empty one while a message has
 // no delivery attempts yet), so each caller states the shape it expects.
@@ -50,7 +73,16 @@ const isPostalApiObject = (value: unknown): value is PostalApiData =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value)
 
 const isPostalApiList = (value: unknown): value is PostalApiData[] =>
-  Array.isArray(value)
+  Array.isArray(value) && value.every(isPostalApiObject)
+
+const asPostalApiObject = (value: unknown): PostalApiData | null =>
+  isPostalApiObject(value) ? value : null
+
+const inspectionString = (value: unknown): string | null =>
+  typeof value === "string" ? value : null
+
+const inspectionNumber = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null
 
 type PostalRecipientMessage = {
   id?: unknown
@@ -408,6 +440,58 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     return await this.requestPostalApi("messages/deliveries", {
       id: this.normalizePostalLookupId(id),
     }, isPostalApiList)
+  }
+
+  async inspectMessage(id: string | number): Promise<PostalMessageInspection> {
+    const numericId = this.normalizePostalLookupId(id)
+    const message = await this.getMessageDetails(numericId)
+    const status = asPostalApiObject(message.status)
+    const details = asPostalApiObject(message.details)
+    const tag = inspectionString(details?.tag)
+
+    // A local notification mapping is checked by the route before this call.
+    // Requiring the provider-side tag as well keeps a stale or corrupted local
+    // external id from authorizing another application message.
+    if (!tag?.startsWith(POSTAL_WEBHOOK_TAG_PREFIX)) {
+      throw new MedusaError(
+        MedusaError.Types.NOT_FOUND,
+        "Postal message not found"
+      )
+    }
+
+    const deliveries = await this.getMessageDeliveries(numericId)
+
+    return {
+      message: {
+        status: status
+          ? {
+              status: inspectionString(status.status),
+            }
+          : null,
+        details: details
+          ? {
+              rcpt_to: inspectionString(details.rcpt_to),
+              mail_from: inspectionString(details.mail_from),
+              subject: inspectionString(details.subject),
+              message_id: inspectionString(details.message_id),
+              timestamp: inspectionNumber(details.timestamp),
+              tag,
+            }
+          : null,
+      },
+      deliveries: deliveries.flatMap((delivery) => {
+        const deliveryId = inspectionNumber(delivery.id)
+        return deliveryId === null
+          ? []
+          : [{
+              id: deliveryId,
+              status: inspectionString(delivery.status),
+              details: inspectionString(delivery.details),
+              output: inspectionString(delivery.output),
+              timestamp: inspectionNumber(delivery.timestamp),
+            }]
+      }),
+    }
   }
 
   private async sendViaApi(payload: PostalSendPayload): Promise<{ id: string }> {
