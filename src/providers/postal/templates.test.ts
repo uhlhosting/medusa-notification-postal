@@ -387,3 +387,9 @@ test("resolvePostalSender quotes a display name that contains RFC 5322 specials"
   assert.equal(resolvePostalSender({ from, from_name: "Postal Admin" }).from, "Postal Admin <no-reply@example.com>")
   assert.equal(resolvePostalSender({ from, from_name: "M\u00fcller Shop" }).from, "M\u00fcller Shop <no-reply@example.com>")
 })
+
+test("resolvePostalTemplate treats inherited object keys as unknown templates", () => {
+  for (const name of ["constructor", "__proto__", "toString"]) {
+    assert.equal(resolvePostalTemplate(name).subject, "Notification", name)
+  }
+})

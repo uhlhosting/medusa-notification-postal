@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Preserve unpublished callback receipts and rows with publication lease metadata during webhook retention purge. Published, unleased rows keep the configured creation-time cutoff; notification retention is unchanged.
+- **Changed:** workflow sends no longer copy the subject and bodies into the notification's `provider_data` and `data`. Those are stored on the notification row and returned by the admin API, and bodies can carry password-reset or invite links; the content now travels only in `content`, which reaches the provider in memory and is never stored. Anything that read `data.html`/`data.text` from stored notifications loses them for new rows; existing rows are unchanged (`notification_retention_days` can purge them). The `sendPostalEmailWorkflow` input is unchanged.
+- A multi-recipient send attaches `cc`/`bcc` to the first per-recipient notification only. Every notification carried them, so each copy address received one message per `to` recipient.
+- Template names are looked up as own registry keys. A custom or mixed-case name in an admin test send now borrows the matching (or the admin-test) example instead of failing, and inherited names such as `constructor` resolve to the default template instead of a `TypeError`.
 
 - Send-side and webhook-side now share one `POSTAL_WEBHOOK_TAG_PREFIX`. The provider declared its own copy of the literal the webhook matcher tests with `startsWith`, so a one-sided edit would have left sends working while every inbound callback was silently dropped as "not from this plugin".
 - Saving settings costs one database round trip instead of four. `persistPostalSettings` read the settings, re-read the row for an existence check, wrote, then re-read to build its return value; the returned snapshot is now built from the values just written plus the environment secrets. A "save + test" admin request drops from five reads to one, since the test path reuses the workflow's returned snapshot.
