@@ -8,9 +8,25 @@ import { MedusaError } from "@medusajs/framework/utils"
 export const POSTAL_SIGNATURE_256_HEADER = "x-postal-signature-256"
 export const POSTAL_SIGNATURE_HEADER = "x-postal-signature"
 
+type PostalSignatureHeader = string | readonly string[]
+
 export type PostalSignatureHeaders = {
-  signature256?: string
-  signature?: string
+  signature256?: PostalSignatureHeader
+  signature?: PostalSignatureHeader
+}
+
+const BASE64_SIGNATURE =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+
+const decodeSignature = (value: PostalSignatureHeader | undefined) => {
+  if (typeof value !== "string") {
+    return null
+  }
+
+  const encoded = value.trim()
+  return encoded && BASE64_SIGNATURE.test(encoded)
+    ? Buffer.from(encoded, "base64")
+    : null
 }
 
 const parseJwk = (value: string) => {
@@ -79,18 +95,17 @@ export const hasValidPostalSignature = (
   headers: PostalSignatureHeaders,
   key: KeyObject
 ): boolean => {
-  const signature256 = headers.signature256?.trim() || ""
-  const signature = headers.signature?.trim() || ""
-  const [algorithm, encoded] = signature256
-    ? ["sha256", signature256]
-    : ["sha1", signature]
+  const hasSignature256 = headers.signature256 !== undefined
+  const signature = decodeSignature(
+    hasSignature256 ? headers.signature256 : headers.signature
+  )
 
-  if (!encoded) {
+  if (!signature) {
     return false
   }
 
   try {
-    return verify(algorithm, rawBody, key, Buffer.from(encoded, "base64"))
+    return verify(hasSignature256 ? "sha256" : "sha1", rawBody, key, signature)
   } catch {
     return false
   }

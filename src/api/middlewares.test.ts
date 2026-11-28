@@ -160,6 +160,38 @@ test("does not fall back to SHA1 when the SHA256 signature is present but invali
   })
 })
 
+test("does not treat blank or duplicate raw SHA256 headers as absent", () => {
+  const signature = sign64("sha1", rawBody)
+
+  withPublicKey(publicPem, () => {
+    assertRejected({
+      rawBody,
+      rawHeaders: [
+        "X-Postal-Signature-256",
+        " \t ",
+        "X-Postal-Signature",
+        signature,
+      ],
+      headers: { "x-postal-signature": signature },
+    })
+    assertRejected({
+      rawBody,
+      rawHeaders: [
+        "X-Postal-Signature-256",
+        sign64("sha256", rawBody),
+        "x-postal-signature-256",
+        sign64("sha256", rawBody),
+        "X-Postal-Signature",
+        signature,
+      ],
+      headers: {
+        "x-postal-signature-256": sign64("sha256", rawBody),
+        "x-postal-signature": signature,
+      },
+    })
+  })
+})
+
 test("rejects a tampered body", () => {
   withPublicKey(publicPem, () => {
     assertRejected({
