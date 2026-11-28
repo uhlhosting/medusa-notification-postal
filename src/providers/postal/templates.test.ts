@@ -112,6 +112,14 @@ test("resolvePostalTemplate keeps greater-than signs inside quoted attributes", 
   assert.equal(resolved.text, "Hello")
 })
 
+test("resolvePostalTemplate keeps apostrophes inside unquoted attributes", () => {
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: "<a href=https://example.com/it's>Hello</a><p>world</p>",
+  })
+
+  assert.equal(resolved.text, "Hello world")
+})
+
 test("resolvePostalTemplate preserves unterminated tag prefixes as visible text", () => {
   for (const html of [
     "<".repeat(256),

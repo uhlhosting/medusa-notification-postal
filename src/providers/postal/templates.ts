@@ -105,6 +105,8 @@ const readRawTextTag = (
 
 const findHtmlTagEnd = (value: string, tagStart: number) => {
   let quote: string | null = null
+  let beforeAttributeValue = false
+  let inUnquotedAttributeValue = false
 
   for (let cursor = tagStart + 1; cursor < value.length; cursor += 1) {
     const character = value[cursor]
@@ -114,12 +116,39 @@ const findHtmlTagEnd = (value: string, tagStart: number) => {
       }
       continue
     }
-    if (character === "\"" || character === "'") {
-      quote = character
+
+    if (beforeAttributeValue) {
+      if (isHtmlWhitespace(character)) {
+        continue
+      }
+      beforeAttributeValue = false
+      if (character === "\"") {
+        quote = character
+      } else if (character === "'") {
+        quote = character
+      } else if (character === ">") {
+        return cursor
+      } else {
+        inUnquotedAttributeValue = true
+      }
       continue
     }
+
+    if (inUnquotedAttributeValue) {
+      if (character === ">") {
+        return cursor
+      }
+      if (isHtmlWhitespace(character)) {
+        inUnquotedAttributeValue = false
+      }
+      continue
+    }
+
     if (character === ">") {
       return cursor
+    }
+    if (character === "=") {
+      beforeAttributeValue = true
     }
   }
 
