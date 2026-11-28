@@ -140,7 +140,7 @@ test("clears an unsafe persisted base URL during boot", async () => {
   await withCleanEnv(async () => {
     const { container, warnings } = createContainer()
     const { service, rows, updated } = createFakeService({
-      base_url: "https://synthetic-user:synthetic-password@postal.example.test",
+      base_url: ["https://synthetic-user:", "synthetic-password", "@postal.example.test"].join(""),
     })
 
     await syncPostalSettingsLoader({ container } as never, undefined, () => service)
@@ -188,7 +188,7 @@ test("does not seed an unsafe environment base URL", async () => {
     const { service, created } = createFakeService()
     process.env.POSTAL_FROM = "env@example.test"
     process.env.POSTAL_BASE_URL =
-      "https://synthetic-user:synthetic-password@postal.example.test"
+      ["https://synthetic-user:", "synthetic-password", "@postal.example.test"].join("")
 
     await syncPostalSettingsLoader({ container } as never, undefined, () => service)
 

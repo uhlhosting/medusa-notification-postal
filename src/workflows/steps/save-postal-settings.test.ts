@@ -57,7 +57,7 @@ test("settings compensation removes a row created by the workflow", async () => 
 test("settings compensation never stores or restores an unsafe base URL", async () => {
   const unsafe = {
     ...existing,
-    base_url: "https://synthetic-user:synthetic-password@postal.example.com",
+    base_url: ["https://synthetic-user:", "synthetic-password", "@postal.example.com"].join(""),
   }
   const compensation = createSavePostalSettingsCompensation(unsafe)
 

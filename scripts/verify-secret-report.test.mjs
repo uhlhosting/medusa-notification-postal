@@ -3,9 +3,15 @@ import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import { verifySecretReport } from "./verify-secret-report.mjs"
 
-const historicalPasswordInUrlFingerprint = "fdaa52d87a359df716605fd46fabb0d89cf11a75:src/providers/postal/services/postal.test.ts:Password in URL:1082"
+const historicalPasswordInUrlFingerprints = [
+  "fdaa52d87a359df716605fd46fabb0d89cf11a75:src/providers/postal/services/postal.test.ts:Password in URL:1082",
+  "5057f9b8576dee224ff1669bac294e37603a9b75:src/modules/postal/loaders/sync-postal-settings.test.ts:Password in URL:143",
+  "5057f9b8576dee224ff1669bac294e37603a9b75:src/modules/postal/loaders/sync-postal-settings.test.ts:Password in URL:191",
+  "5057f9b8576dee224ff1669bac294e37603a9b75:src/modules/postal/settings.test.ts:Password in URL:246",
+  "5057f9b8576dee224ff1669bac294e37603a9b75:src/workflows/steps/save-postal-settings.test.ts:Password in URL:60",
+]
 
-test("keeps new credential URLs detectable and the historical fixture ignored", () => {
+test("keeps new credential URLs detectable and only the historical fixtures ignored", () => {
   assert.equal(existsSync(new URL("../.gitlab/secret-detection-ruleset.toml", import.meta.url)), false)
   assert.match(readFileSync(new URL("../.gitlab-ci.yml", import.meta.url), "utf8"), /template: Jobs\/Secret-Detection\.latest\.gitlab-ci\.yml/)
 
@@ -13,7 +19,7 @@ test("keeps new credential URLs detectable and the historical fixture ignored", 
     .split(/\r?\n/u)
     .map(line => line.trim())
     .filter(line => line && !line.startsWith("#"))
-  assert.deepEqual(ignoreEntries, [historicalPasswordInUrlFingerprint])
+  assert.deepEqual(ignoreEntries, historicalPasswordInUrlFingerprints)
 
   const futurePassword = "future-fixture-password"
   const futureCredentialUrl = ["https://future-fixture-user:", futurePassword, "@example.test"].join("")

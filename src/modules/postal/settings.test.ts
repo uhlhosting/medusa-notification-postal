@@ -243,7 +243,7 @@ test("toPublicPostalSettings strips secret values and hints", async () => {
 
 test("toPublicPostalSettings redacts an unsafe legacy base URL", async () => {
   const settings = await getPostalSettings(createFakeService({
-    base_url: "https://synthetic-user:synthetic-password@postal.example.com",
+    base_url: ["https://synthetic-user:", "synthetic-password", "@postal.example.com"].join(""),
   }))
   const publicView = toPublicPostalSettings(settings)
 

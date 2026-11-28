@@ -19,3 +19,15 @@ Pipeline 18497 SAST job 112164 reported 7 findings (2 High, 5 Medium). Five IDs 
 Secret detection job 112165 reported one synthetic URL-userinfo rejection fixture. It was not a live credential. Commit 8ca34d02 constructs that invalid URL in memory instead of committing a literal credential-bearing URL. Current-head scanner readback is required before claiming zero secrets.
 
 The MR scanner scans the entire source commit range, so pipeline 18499 still identified the removed fixture in original commit fdaa52d. `.gitleaksignore` contains exactly that historical commit/path/rule/line fingerprint. It excludes no file, rule, pattern or future commit. This is one reviewed synthetic-fixture false positive, not a live-secret finding; current-head scanner readback remains required.
+
+## GitHub-only base_url fixtures (5057f9b)
+
+GitHub PR #98 (5057f9b) added four `base_url` rejection tests with literal
+credential-bearing URLs (userinfo `synthetic-user` / `synthetic-password` on
+`postal.example.*`). They are
+synthetic URL-userinfo fixtures, not live credentials. The integration commit
+rebuilds them in memory (`[...].join("")`) so the current tree carries no
+credential-bearing literal, and `.gitleaksignore` lists exactly the four
+commit/path/rule/line fingerprints of 5057f9b, because MR and default-branch
+range scans still include that commit. No file, rule, pattern or future commit
+is excluded.
