@@ -53,17 +53,19 @@ The provider options above are typically wired from environment variables. The p
 | `POSTAL_WEBHOOK_TOKEN` | **yes** | Shared secret in the tokenized webhook path. Required for webhooks and not generated: until it is set the webhook route rejects every call and the admin shows no callback URL. |
 | `POSTAL_WEBHOOK_PUBLIC_KEY` | no | Postal's RSA public key (PEM, JWK, or the single-key JWKS from `/.well-known/jwks.json`). When set, webhooks must also carry a valid Postal signature. |
 | `POSTAL_REQUEST_TIMEOUT_MS` | no | Outbound Postal HTTP timeout in ms (default `10000`, clamped to 1000-60000). The `request_timeout_ms` provider option wins when set. The deadline includes body consumption and responses are capped at 1 MiB. |
-| `POSTAL_TEST_TO` | no | Recipient for admin test sends, and the address sandbox mode redirects to. |
-| `POSTAL_SANDBOX` | no | `true` redirects every recipient to `POSTAL_TEST_TO` (see [Sandbox mode](#sandbox-mode)). Off unless set. |
+| `POSTAL_TEST_TO` | no | Recipient for admin test sends, and the address sandbox mode redirects to. A test recipient saved in the admin settings wins over it (from the next restart). |
+| `POSTAL_SANDBOX` | no | `true` redirects every recipient to the test recipient (see [Sandbox mode](#sandbox-mode)). Off unless set. |
 | `MEDUSA_BACKEND_URL` | no | Origin for the absolute webhook callback URL shown in the admin (`VITE_BACKEND_URL` is the fallback). Request `Origin`/`Host`/`X-Forwarded-*` headers are never used for it. |
 
-No other variables are read. The template registry, the webhook tag prefix (`uhlhosting.medusa-notification-postal:`), the webhook events table (`postal_webhook_events`), the provider identifier (`notification-postal`) and the module name (`postalPlugin`) are fixed in code and cannot be overridden from the environment.
+Apart from the dedicated `DASHBOARD_POSTAL_ACTIVITY_*` variables of the capability-only `GET /dashboard/postal/activity` route (see [docs/dashboard-postal-activity.md](docs/dashboard-postal-activity.md)), no other variables are read. The template registry, the webhook tag prefix (`uhlhosting.medusa-notification-postal:`), the webhook events table (`postal_webhook_events`), the provider identifier (`notification-postal`) and the module name (`postalPlugin`) are fixed in code and cannot be overridden from the environment.
+
+Register the provider with `id: "postal"` as in the configuration example below. The admin health (`GET /admin/postal/health`) and message-inspection (`GET /admin/postal/messages/:id`) routes resolve it by that id through the Notification module's provider registry; `notification-postal` is only the provider class identifier.
 
 Keep the secret variables out of logs and client-visible surfaces; the admin settings endpoint never returns them.
 
 ### Sandbox mode
 
-A staging or preview deployment sends the same mail a production one does — order confirmations, quotes, contact enquiries — to the same real customers. Set `POSTAL_SANDBOX=true` there and every recipient is replaced by `POSTAL_TEST_TO` instead:
+A staging or preview deployment sends the same mail a production one does — order confirmations, quotes, contact enquiries — to the same real customers. Set `POSTAL_SANDBOX=true` there and every recipient is replaced by the test recipient instead: the one saved in the admin settings (taken from the boot snapshot, so a change applies after a restart), else `POSTAL_TEST_TO`. It must be one bare address; the display-name form (`QA <qa@example.com>`) is rejected.
 
 - `to`, `cc` and `bcc` all collapse to the single sandbox address, so nobody else is written to.
 - The original addresses are preserved in `X-Postal-Sandbox-To`, `-Cc` and `-Bcc`, alongside `X-Postal-Sandbox: true`. These are applied after the caller's own headers, so a notification cannot forge or overwrite them.
@@ -74,7 +76,7 @@ The switch is explicit and off by default, for two reasons:
 - **`NODE_ENV` cannot stand in for it.** A typical Medusa container image sets `NODE_ENV=production` in its runtime stage, so staging, preview and production are all "production" to the running process and the value carries no signal.
 - **Neither can the presence of `POSTAL_TEST_TO`.** Production sets that too — it is the recipient of the admin's *send test email* button — so defaulting to on would turn one forgotten variable in production into every customer's order confirmation landing in an internal test inbox. Silently swallowing real mail is a worse failure than the one sandbox mode prevents, so it fails closed.
 
-If sandbox mode is on but `POSTAL_TEST_TO` is empty, the provider logs the misconfiguration once and sends as addressed; refusing would leave the environment unable to send anything at all.
+If sandbox mode is on but no single bare test recipient is configured, every send fails before it reaches Postal with `Postal sandbox requires one plain ASCII test recipient`. Sandbox mode fails closed: an environment that asked for it never writes to real recipients.
 
 ### Settings persistence
 
@@ -201,6 +203,8 @@ POST /postal/webhooks/<postal-webhook-token>
 ```
 
 The exact tokenized URL (with a copy button) is shown on the Postal admin activity page once `POSTAL_WEBHOOK_TOKEN` is set. The absolute callback URL is built only from a configured backend origin (`MEDUSA_BACKEND_URL`, then `VITE_BACKEND_URL`) — request headers are never trusted for it, and when no origin is configured only the callback path is shown. The settings screen intentionally only shows the callback path so the secret stays out of the configuration surface.
+
+Postal 3.3.7 and later refuse to send webhooks to private, loopback, link-local and other reserved addresses (RFC 1918, 100.64/10, 127/8, 169.254/16, ::1, fc00::/7, fe80::/10, ...) unless the destination host or IP/CIDR range is listed in Postal's `postal.allowed_request_destinations` (env `POSTAL_ALLOWED_REQUEST_DESTINATIONS`). If your Medusa callback URL resolves to an internal address, for example a cluster-internal service, add it there. Otherwise Postal never reaches Medusa and nothing is logged on the Medusa side.
 
 It accepts the Postal message status events documented by Postal:
 
