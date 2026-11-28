@@ -104,6 +104,14 @@ test("resolvePostalTemplate ignores comment markers inside quoted attributes", (
   assert.equal(resolved.text, "visible")
 })
 
+test("resolvePostalTemplate treats quotes in unquoted urls as attribute text", () => {
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: "<a href=/search?filter='>Sale</a>",
+  })
+
+  assert.equal(resolved.text, "Sale")
+})
+
 test("resolvePostalTemplate preserves unterminated tag prefixes as visible text", () => {
   for (const html of [
     "<".repeat(256),

@@ -136,37 +136,85 @@ const readHtmlCommentEnd = (value: string, tagStart: number) => {
   return closeStart === -1 ? value.length : closeStart + 3
 }
 
+type HtmlTagScanState =
+  | "tag-name"
+  | "before-attribute-name"
+  | "attribute-name"
+  | "after-attribute-name"
+  | "before-attribute-value"
+  | "single-quoted-value"
+  | "double-quoted-value"
+  | "unquoted-value"
+
 const findHtmlTagEnd = (value: string, tagStart: number) => {
-  let quote: string | null = null
-  let afterEquals = false
+  let state: HtmlTagScanState = "tag-name"
 
   for (let cursor = tagStart + 1; cursor < value.length; cursor += 1) {
     const char = value[cursor]
-    if (quote) {
+
+    if (state === "single-quoted-value" || state === "double-quoted-value") {
+      const quote = state === "single-quoted-value" ? "'" : "\""
       if (char === quote) {
-        quote = null
+        state = "before-attribute-name"
       }
       continue
     }
 
-    if (afterEquals) {
+    if (state === "unquoted-value") {
+      if (char === ">") {
+        return cursor
+      }
+      if (isHtmlWhitespace(char)) {
+        state = "before-attribute-name"
+      }
+      continue
+    }
+
+    if (char === ">") {
+      return cursor
+    }
+
+    if (state === "tag-name") {
+      if (isHtmlWhitespace(char)) {
+        state = "before-attribute-name"
+      }
+      continue
+    }
+
+    if (state === "before-attribute-name") {
+      if (isHtmlWhitespace(char) || char === "/") {
+        continue
+      }
+      state = "attribute-name"
+      continue
+    }
+
+    if (state === "attribute-name") {
+      if (isHtmlWhitespace(char)) {
+        state = "after-attribute-name"
+      } else if (char === "=") {
+        state = "before-attribute-value"
+      }
+      continue
+    }
+
+    if (state === "after-attribute-name") {
       if (isHtmlWhitespace(char)) {
         continue
       }
-      if (char === "\"" || char === "'") {
-        quote = char
-        afterEquals = false
-        continue
-      }
-      afterEquals = false
-    }
-
-    if (char === "=") {
-      afterEquals = true
+      state = char === "=" ? "before-attribute-value" : "attribute-name"
       continue
     }
-    if (char === ">") {
-      return cursor
+
+    if (isHtmlWhitespace(char)) {
+      continue
+    }
+    if (char === "'") {
+      state = "single-quoted-value"
+    } else if (char === "\"") {
+      state = "double-quoted-value"
+    } else {
+      state = "unquoted-value"
     }
   }
 
