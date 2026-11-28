@@ -19,6 +19,30 @@ export function registerRetentionCases(service: PostalPluginModuleService) {
       { container: { resolve: () => service } }
     )
 
+  it("purges published rows an earlier migration soft-deleted, keeping soft-deleted pending or leased rows", async () => {
+    await service.createPostalWebhookEvents([
+      { ...row("soft-deleted"), published_at: new Date() },
+      row("soft-deleted-pending"),
+      {
+        ...row("soft-deleted-leased"),
+        published_at: new Date(),
+        publication_owner: "owner",
+        publication_expires_at: new Date(Date.now() + 120_000)
+      }
+    ])
+    await service.softDeletePostalWebhookEvents([
+      "soft-deleted",
+      "soft-deleted-pending",
+      "soft-deleted-leased"
+    ])
+    expect((await purge()).output.deleted).toBe(1)
+    expect(
+      (await service.listPostalWebhookEvents({}, { withDeleted: true }))
+        .map((r) => r.id)
+        .sort()
+    ).toEqual(["soft-deleted-leased", "soft-deleted-pending"])
+  })
+
   it("preserves pending, leased and inconsistent lease receipts, deleting only published unleased rows", async () => {
     await service.createPostalWebhookEvents([
       row("pending"),

@@ -37,7 +37,7 @@ test("selects only published unleased webhook events created before the cutoff",
         publication_owner: null,
         publication_expires_at: null
       },
-      { select: ["id"], take: 500 }
+      { select: ["id"], take: 500, withDeleted: true }
     ]
   ])
   assert.deepEqual(deleteCalls, [["postal_webhook_1", "postal_webhook_2"]])

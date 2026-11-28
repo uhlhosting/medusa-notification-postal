@@ -10,7 +10,7 @@ import {
 type PostalWebhookEventRecords = {
   listPostalWebhookEvents(
     filters: Record<string, unknown>,
-    config: { select: string[]; take: number }
+    config: { select: string[]; take: number; withDeleted?: boolean }
   ): Promise<Array<{ id: string }>>
   deletePostalWebhookEvents(ids: string[]): Promise<void>
 }
@@ -48,7 +48,9 @@ export const postalDeleteExpiredWebhookEventsStepHandler = async (
           publication_owner: null,
           publication_expires_at: null
         },
-        config
+        // Rows Migration20260904010000 soft-deleted are hidden from a default
+        // list and would otherwise never age out.
+        { ...config, withDeleted: true }
       ),
     (ids) => service.deletePostalWebhookEvents(ids)
   )
