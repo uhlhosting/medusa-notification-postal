@@ -168,11 +168,11 @@ const stripHtmlTags = (value: string) => {
     text
       .join("")
       .replace(/&nbsp;/gi, " ")
-      .replace(/&amp;/gi, "&")
       .replace(/&lt;/gi, "<")
       .replace(/&gt;/gi, ">")
       .replace(/&#39;/gi, "'")
       .replace(/&quot;/gi, "\"")
+      .replace(/&amp;/gi, "&")
   )
 }
 
