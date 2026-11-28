@@ -30,6 +30,39 @@ jobs:
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
+      - name: Verify release provenance
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            echo "npm publishing must target a release tag, not ${GITHUB_REF}." >&2
+            exit 1
+          fi
+
+          if [ "${GITHUB_REF_PROTECTED}" != "true" ]; then
+            echo "Release tag ${GITHUB_REF_NAME} must be protected." >&2
+            exit 1
+          fi
+
+          expected_tag="v$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "${expected_tag}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package version tag ${expected_tag}." >&2
+            exit 1
+          fi
+
+          git fetch --force --no-tags origin \
+            "refs/tags/${expected_tag}:refs/tags/${expected_tag}" \
+            "refs/heads/main:refs/remotes/origin/main"
+          tag_commit="$(git rev-list -n 1 "refs/tags/${expected_tag}")"
+          if [ "${tag_commit}" != "${GITHUB_SHA}" ]; then
+            echo "Tag ${expected_tag} must resolve to the checked-out commit ${GITHUB_SHA}." >&2
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "${tag_commit}" origin/main; then
+            echo "Tag ${expected_tag} must point to a commit reachable from origin/main." >&2
+            exit 1
+          fi
+
       - name: Upgrade npm for trusted publishing
         run: npm install -g npm@11.17.0
 
@@ -55,27 +88,6 @@ jobs:
           pnpm config set fetch-retries 5
           pnpm config set fetch-retry-maxtimeout 120000
           pnpm install --frozen-lockfile
-
-      - name: Verify release provenance
-        run: |
-          set -euo pipefail
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            expected_tag="v$(node -p "require('./package.json').version")"
-            if [ "${GITHUB_REF_NAME}" != "${expected_tag}" ]; then
-              echo "Tag ${GITHUB_REF_NAME} does not match package version tag ${expected_tag}." >&2
-              exit 1
-            fi
-
-            git fetch --no-tags origin main
-            tag_commit="$(git rev-list -n 1 "${GITHUB_REF_NAME}")"
-            if ! git merge-base --is-ancestor "${tag_commit}" origin/main; then
-              echo "Tag ${GITHUB_REF_NAME} must point to a commit reachable from origin/main." >&2
-              exit 1
-            fi
-          elif [ "${GITHUB_REF}" != "refs/heads/main" ]; then
-            echo "Manual npm publishing is only allowed from the protected main branch." >&2
-            exit 1
-          fi
 
       - name: Test
         run: pnpm test
