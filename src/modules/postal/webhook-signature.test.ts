@@ -64,3 +64,24 @@ test("hasValidPostalSignature prefers SHA256 and falls back to SHA1 only when it
     false
   )
 })
+
+test("hasValidPostalSignature rejects invalid present SHA256 headers without SHA1 fallback", () => {
+  const signature256 = sign64("sha256", rawBody)
+  const signature = sign64("sha1", rawBody)
+
+  for (const invalid of ["", " \t ", "%%%not-base64%%%"] as const) {
+    assert.equal(
+      hasValidPostalSignature(rawBody, { signature256: invalid, signature }, publicKey),
+      false
+    )
+  }
+
+  assert.equal(
+    hasValidPostalSignature(
+      rawBody,
+      { signature256: [signature256, signature256], signature },
+      publicKey
+    ),
+    false
+  )
+})
