@@ -170,6 +170,25 @@ test("persistPostalSettings creates a row, ignores secret fields, and flags rest
   )
 })
 
+test("persistPostalSettings rejects unsafe base URLs before writing", async () => {
+  const credentialUrl = new URL("https://postal.example.com")
+  credentialUrl.username = "synthetic-user"
+  credentialUrl.password = "synthetic-password"
+
+  for (const base_url of [
+    credentialUrl.href,
+    "https://postal.example.com?token=synthetic",
+    "https://postal.example.com#synthetic",
+  ]) {
+    const service = createFakeService()
+    await assert.rejects(
+      persistPostalSettings(service, { base_url }),
+      /without credentials, query or fragment/
+    )
+    assert.equal(service.rows.size, 0)
+  }
+})
+
 test("persistPostalSettings updates an existing row and preserves prior values", async () => {
   await withEnv(
     { POSTAL_FROM: undefined, POSTAL_BASE_URL: undefined, POSTAL_TEST_TO: undefined },
@@ -220,6 +239,17 @@ test("toPublicPostalSettings strips secret values and hints", async () => {
       assert.equal(JSON.stringify(publicView).includes("whtoken1234"), false)
     }
   )
+})
+
+test("toPublicPostalSettings redacts an unsafe legacy base URL", async () => {
+  const settings = await getPostalSettings(createFakeService({
+    base_url: "https://synthetic-user:synthetic-password@postal.example.com",
+  }))
+  const publicView = toPublicPostalSettings(settings)
+
+  assert.equal(publicView.base_url, null)
+  assert.equal(publicView.configured.base_url, false)
+  assert.equal(JSON.stringify(publicView).includes("synthetic-password"), false)
 })
 
 test("validateModeRequirements enforces from, base_url, and api_key", async () => {

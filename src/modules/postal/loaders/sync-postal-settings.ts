@@ -2,6 +2,7 @@ import { asValue } from "@medusajs/framework/awilix"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { LoaderOptions } from "@medusajs/framework/types"
 import { POSTAL_SETTINGS_ID } from "../constants"
+import { isSafePostalBaseUrl } from "../base-url"
 import type { PostalSettingService as SettingsService } from "../settings"
 import PostalPluginModuleService from "../service"
 
@@ -65,7 +66,25 @@ const syncPostalSettingsLoader = async (
       { id: POSTAL_SETTINGS_ID },
       { take: 1 }
     )
-    const record = service.readBootSettings ? await service.readBootSettings() : records?.[0]
+    let record = service.readBootSettings ? await service.readBootSettings() : records?.[0]
+
+    if (record?.base_url && !isSafePostalBaseUrl(record.base_url)) {
+      await service.updatePostalSettings({
+        id: record.id,
+        base_url: "",
+      })
+      const refreshedRecords = await service.listPostalSettings(
+        { id: POSTAL_SETTINGS_ID },
+        { take: 1 }
+      )
+      record = service.readBootSettings
+        ? await service.readBootSettings()
+        : refreshedRecords?.[0]
+      if (record?.base_url && !isSafePostalBaseUrl(record.base_url)) {
+        throw new Error("Unsafe persisted Postal base URL could not be removed")
+      }
+      logger.warn("[postal] Removed an unsafe persisted base URL during boot.")
+    }
 
     if (record) {
       container.register({ postalBootSettings: asValue(Object.freeze({ ...record })) })
@@ -75,11 +94,18 @@ const syncPostalSettingsLoader = async (
 
     // No persisted row yet — seed one from any env-provided non-secret values so
     // the admin surface shows the effective configuration.
+    const environmentBaseUrl = (process.env.POSTAL_BASE_URL || "").trim()
     const seed = {
       auth_type: process.env.POSTAL_AUTH_TYPE || "smtp-api",
       from_address: process.env.POSTAL_FROM || "",
-      base_url: process.env.POSTAL_BASE_URL || "",
+      base_url: environmentBaseUrl && isSafePostalBaseUrl(environmentBaseUrl)
+        ? environmentBaseUrl
+        : "",
       test_to: process.env.POSTAL_TEST_TO || "",
+    }
+
+    if (environmentBaseUrl && !seed.base_url) {
+      logger.warn("[postal] Ignored an unsafe POSTAL_BASE_URL while seeding settings.")
     }
 
     if (seed.from_address || seed.base_url || seed.test_to) {
