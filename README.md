@@ -132,8 +132,10 @@ The Postal admin pages run inside the Medusa dashboard and share its copies of
 plugin declares them as peer dependencies and each must resolve to the **same
 installed copy** the dashboard uses.
 
-- **npm / yarn**: nothing to do; the dashboard's copies are hoisted and satisfy
-  the peer ranges.
+- **npm / yarn**: nothing to do. The runtime peers pin the versions the
+  dashboard pins (`@tanstack/react-query` 5.64.2, `react-router-dom` 7.18.2,
+  `react-i18next` 13.5.0), so npm installs one shared copy instead of a newer
+  one next to the dashboard's. `i18next` is only used for types.
 - **pnpm**: two project-level settings are needed, otherwise the admin fails to
   start or the Postal pages crash with
   `No QueryClient set, use QueryClientProvider to set one`.
@@ -322,4 +324,4 @@ const { result } = await sendPostalEmailWorkflow(req.scope).run({
 
 ## Production migration
 
-Medusa 2.22.6/UI 4.2.13 and the callback replay/publication migration are required. See [migration and deployment gates](docs/production-readiness-migration.md) before upgrading server/worker processes.
+Medusa 2.22.x (2.22.6 or later) with UI 4.2.x (4.2.13 or later) and the callback replay/publication migration are required. See [migration and deployment gates](docs/production-readiness-migration.md) before upgrading server/worker processes.
