@@ -103,6 +103,29 @@ const readRawTextTag = (
   return tagName === "style" || tagName === "script" ? tagName : null
 }
 
+const findHtmlTagEnd = (value: string, tagStart: number) => {
+  let quote: string | null = null
+
+  for (let cursor = tagStart + 1; cursor < value.length; cursor += 1) {
+    const character = value[cursor]
+    if (quote) {
+      if (character === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (character === "\"" || character === "'") {
+      quote = character
+      continue
+    }
+    if (character === ">") {
+      return cursor
+    }
+  }
+
+  return -1
+}
+
 const closesRawTextTag = (
   value: string,
   tagStart: number,
@@ -164,7 +187,7 @@ const stripHtmlTags = (value: string) => {
       continue
     }
 
-    const tagEnd = value.indexOf(">", tagStart + 1)
+    const tagEnd = findHtmlTagEnd(value, tagStart)
     if (tagEnd === -1) {
       text.push(value.slice(tagStart))
       break

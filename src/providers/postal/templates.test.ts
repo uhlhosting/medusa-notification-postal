@@ -96,6 +96,22 @@ test("resolvePostalTemplate skips html comments in derived text", () => {
   assert.equal(resolved.text, "Hello world")
 })
 
+test("resolvePostalTemplate keeps comment-like text inside quoted attributes", () => {
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: '<div data-note="> <!--"><p>Hello</p><p>world</p>',
+  })
+
+  assert.equal(resolved.text, "Hello world")
+})
+
+test("resolvePostalTemplate keeps greater-than signs inside quoted attributes", () => {
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: '<p title="2 > 1">Hello</p>',
+  })
+
+  assert.equal(resolved.text, "Hello")
+})
+
 test("resolvePostalTemplate preserves unterminated tag prefixes as visible text", () => {
   for (const html of [
     "<".repeat(256),
