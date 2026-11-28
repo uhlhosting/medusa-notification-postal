@@ -241,6 +241,23 @@ test("send rejects oversized HTML from either content source before transport", 
       } as never),
     /Postal notification HTML exceeds the 2 MiB limit/
   )
+
+  const oversizedUtf8Html = "é".repeat(POSTAL_MAX_HTML_LENGTH)
+  assert.equal(oversizedUtf8Html.length, POSTAL_MAX_HTML_LENGTH)
+  assert.equal(Buffer.byteLength(oversizedUtf8Html, "utf8"), POSTAL_MAX_HTML_LENGTH * 2)
+  await assert.rejects(
+    () =>
+      service.send({
+        to: ["user@example.com"],
+        content: {
+          subject: "Order confirmation",
+          html: oversizedUtf8Html,
+          text: "Explicit plain body",
+        },
+        template: "order-placed",
+      } as never),
+    /Postal notification HTML exceeds the 2 MiB limit/
+  )
   assert.equal(transportCalled, false)
 })
 
@@ -712,7 +729,6 @@ test("helper methods normalize addresses, attachments, and health snapshots", ()
   const service = createService()
   const normalizeEmails = (service as any).normalizeEmails.bind(service)
   const normalizeAttachments = (service as any).normalizeAttachments.bind(service)
-  const stripHtml = (service as any).stripHtml.bind(service)
   const getFirstRecipientMessage = (service as any).getFirstRecipientMessage.bind(service)
   const normalizePostalLookupId = (service as any).normalizePostalLookupId.bind(service)
 
@@ -735,7 +751,6 @@ test("helper methods normalize addresses, attachments, and health snapshots", ()
       },
     ]
   )
-  assert.equal(stripHtml("<p>Hello <strong>world</strong></p>"), "Hello world")
   assert.equal(getFirstRecipientMessage(null), null)
   assert.deepEqual(
     getFirstRecipientMessage({
@@ -772,6 +787,24 @@ const captureSend = () => {
 
   return calls
 }
+
+test("send does not recover comment text when html strips empty", async () => {
+  const service = createService()
+  const calls = captureSend()
+
+  const result = await service.send({
+    to: ["user@example.com"],
+    content: {
+      subject: "Comment-only notification",
+      html: "<!-- 2 > hidden -->",
+    },
+    template: "order-placed",
+  } as never)
+
+  assert.deepEqual(result, { id: "msg_sandbox" })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]?.body.plain_body, undefined)
+})
 
 const withEnv = async (
   env: Record<string, string | undefined>,

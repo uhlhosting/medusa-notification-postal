@@ -123,7 +123,105 @@ const closesRawTextTag = (
   )
 }
 
-const stripHtmlTags = (value: string) => {
+const readHtmlCommentEnd = (value: string, tagStart: number) => {
+  if (
+    value[tagStart + 1] !== "!" ||
+    value[tagStart + 2] !== "-" ||
+    value[tagStart + 3] !== "-"
+  ) {
+    return null
+  }
+
+  const closeStart = value.indexOf("-->", tagStart + 2)
+  return closeStart === -1 ? value.length : closeStart + 3
+}
+
+type HtmlTagScanState =
+  | "tag-name"
+  | "before-attribute-name"
+  | "attribute-name"
+  | "after-attribute-name"
+  | "before-attribute-value"
+  | "single-quoted-value"
+  | "double-quoted-value"
+  | "unquoted-value"
+
+const findHtmlTagEnd = (value: string, tagStart: number) => {
+  let state: HtmlTagScanState = "tag-name"
+
+  for (let cursor = tagStart + 1; cursor < value.length; cursor += 1) {
+    const char = value[cursor]
+
+    if (state === "single-quoted-value" || state === "double-quoted-value") {
+      const quote = state === "single-quoted-value" ? "'" : "\""
+      if (char === quote) {
+        state = "before-attribute-name"
+      }
+      continue
+    }
+
+    if (state === "unquoted-value") {
+      if (char === ">") {
+        return cursor
+      }
+      if (isHtmlWhitespace(char)) {
+        state = "before-attribute-name"
+      }
+      continue
+    }
+
+    if (char === ">") {
+      return cursor
+    }
+
+    if (state === "tag-name") {
+      if (isHtmlWhitespace(char)) {
+        state = "before-attribute-name"
+      }
+      continue
+    }
+
+    if (state === "before-attribute-name") {
+      if (isHtmlWhitespace(char) || char === "/") {
+        continue
+      }
+      state = "attribute-name"
+      continue
+    }
+
+    if (state === "attribute-name") {
+      if (isHtmlWhitespace(char)) {
+        state = "after-attribute-name"
+      } else if (char === "=") {
+        state = "before-attribute-value"
+      }
+      continue
+    }
+
+    if (state === "after-attribute-name") {
+      if (isHtmlWhitespace(char)) {
+        continue
+      }
+      state = char === "=" ? "before-attribute-value" : "attribute-name"
+      continue
+    }
+
+    if (isHtmlWhitespace(char)) {
+      continue
+    }
+    if (char === "'") {
+      state = "single-quoted-value"
+    } else if (char === "\"") {
+      state = "double-quoted-value"
+    } else {
+      state = "unquoted-value"
+    }
+  }
+
+  return -1
+}
+
+export const stripPostalHtml = (value: string) => {
   const text: string[] = []
   let cursor = 0
   let rawTextTag: RawTextTag | null = null
@@ -155,7 +253,13 @@ const stripHtmlTags = (value: string) => {
     }
     text.push(value.slice(cursor, tagStart), " ")
 
-    const tagEnd = value.indexOf(">", tagStart + 1)
+    const commentEnd = readHtmlCommentEnd(value, tagStart)
+    if (commentEnd !== null) {
+      cursor = commentEnd
+      continue
+    }
+
+    const tagEnd = findHtmlTagEnd(value, tagStart)
     if (tagEnd === -1) {
       text.push(value.slice(tagStart))
       break
@@ -589,8 +693,8 @@ export const resolvePostalTemplate = (
   const text = contentText
     ? contentText
     : contentHtml
-      ? stripHtmlTags(contentHtml)
-      : defaults.text || stripHtmlTags(defaults.html || "")
+      ? stripPostalHtml(contentHtml)
+      : defaults.text || stripPostalHtml(defaults.html || "")
   const html = normalizeTemplateHtml(
     contentHtml,
     text || defaults.text || "",

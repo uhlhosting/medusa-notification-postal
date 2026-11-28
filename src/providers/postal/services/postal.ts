@@ -14,6 +14,7 @@ import {
   normalizePostalCustomArgs,
   resolvePostalTemplate,
   resolvePostalSender,
+  stripPostalHtml,
 } from "../templates"
 import { isSingleEmailAddress } from "../address"
 // The webhook side matches this exact prefix to attribute callbacks back to the
@@ -368,7 +369,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     const contentHtml = content?.html || providerData.html
     if (
       typeof contentHtml === "string" &&
-      contentHtml.length > POSTAL_MAX_HTML_LENGTH
+      Buffer.byteLength(contentHtml, "utf8") > POSTAL_MAX_HTML_LENGTH
     ) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
@@ -829,7 +830,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     }
 
     const htmlBody = input.template.html || ""
-    const plainBody = input.template.text || (htmlBody ? this.stripHtml(htmlBody) : "")
+    const plainBody = input.template.text || (htmlBody ? stripPostalHtml(htmlBody) : "")
     const customArgHeaders = normalizePostalCustomArgs(input.providerData.custom_args)
     const filteredInputHeaders = this.checkReplyToHeaders(
       this.filterHeaders(input.providerData.headers),
@@ -936,24 +937,6 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
         }
       })
       .filter(Boolean) as NonNullable<PostalSendPayload["attachments"]>
-  }
-
-  protected stripHtml(html: string): string {
-    // Linear single-pass strip: avoids O(n²) backtracking on '<'-heavy input.
-    const src = String(html)
-    const out: string[] = []
-    let inTag = false
-    for (const ch of src) {
-      if (ch === "<") {
-        inTag = true
-        out.push(" ")
-      } else if (ch === ">" && inTag) {
-        inTag = false
-      } else if (!inTag) {
-        out.push(ch)
-      }
-    }
-    return out.join("").replace(/\s+/g, " ").trim()
   }
 
   getHealthSnapshot() {
