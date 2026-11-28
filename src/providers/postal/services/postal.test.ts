@@ -417,6 +417,94 @@ test("lookup helpers normalize ids and fetch the expected endpoints", async () =
   assert.deepEqual(calls[1]?.body, { id: 99 })
 })
 
+test("message inspection rejects an untagged message before fetching deliveries", async () => {
+  const service = createService()
+  const paths: string[] = []
+
+  globalThis.fetch = (async (url: string) => {
+    paths.push(new URL(url).pathname)
+    return {
+      ok: true,
+      json: async () => ({
+        status: "success",
+        data: {
+          status: { status: "Sent" },
+          details: { tag: "another-application:order-placed" },
+        },
+      }),
+    }
+  }) as unknown as typeof fetch
+
+  await assert.rejects(
+    () => service.inspectMessage(42),
+    /Postal message not found/
+  )
+  assert.deepEqual(paths, ["/api/v1/messages/message"])
+})
+
+test("message inspection returns only tagged fields required by the admin drawer", async () => {
+  const service = createService()
+
+  globalThis.fetch = (async (url: string) => ({
+    ok: true,
+    json: async () => ({
+      status: "success",
+      data: url.endsWith("/messages/deliveries")
+        ? [
+            {
+              id: 7,
+              status: "Sent",
+              details: "accepted",
+              output: "250 OK",
+              timestamp: 1700000001,
+              recipient: "private@example.test",
+              provider_internal: "delivery-secret",
+            },
+          ]
+        : {
+            status: {
+              status: "Sent",
+              held: false,
+              provider_internal: "status-secret",
+            },
+            details: {
+              rcpt_to: "customer@example.test",
+              mail_from: "store@example.test",
+              subject: "Order confirmation",
+              message_id: "message@example.test",
+              timestamp: 1700000000,
+              tag: `${POSTAL_WEBHOOK_TAG_PREFIX}order-placed`,
+              raw_body: "private body",
+            },
+            provider_internal: "message-secret",
+          },
+    }),
+  })) as unknown as typeof fetch
+
+  assert.deepEqual(await service.inspectMessage("42"), {
+    message: {
+      status: { status: "Sent" },
+      details: {
+        rcpt_to: "customer@example.test",
+        mail_from: "store@example.test",
+        subject: "Order confirmation",
+        message_id: "message@example.test",
+        timestamp: 1700000000,
+        tag: `${POSTAL_WEBHOOK_TAG_PREFIX}order-placed`,
+      },
+    },
+    deliveries: [
+      {
+        id: 7,
+        status: "Sent",
+        details: "accepted",
+        output: "250 OK",
+        timestamp: 1700000001,
+      },
+    ],
+  })
+})
+
 test("an empty delivery list is a valid answer and an object is not", async () => {
   const service = createService()
   let data: unknown = []

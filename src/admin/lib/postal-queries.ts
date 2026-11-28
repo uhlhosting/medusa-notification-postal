@@ -41,14 +41,13 @@ export type PostalTestSendResponse = {
   };
 };
 
-// What `GET /admin/postal/messages/:id` returns: the live Postal record of one
-// message and its delivery attempts. Nothing here is stored by the plugin.
+// What `GET /admin/postal/messages/:id` returns after local ownership and
+// provider tag checks: only fields rendered by the message drawer.
 export type PostalMessageDelivery = {
   id: number;
   status?: string | null;
   details?: string | null;
   output?: string | null;
-  sent_with_ssl?: boolean | null;
   timestamp?: number | null;
 };
 
@@ -57,8 +56,6 @@ export type PostalMessageResponse = {
   message: {
     status?: {
       status?: string | null;
-      held?: boolean | null;
-      last_delivery_attempt?: number | null;
     } | null;
     details?: {
       rcpt_to?: string | null;
@@ -66,8 +63,6 @@ export type PostalMessageResponse = {
       subject?: string | null;
       message_id?: string | null;
       timestamp?: number | null;
-      direction?: string | null;
-      size?: string | number | null;
       tag?: string | null;
     } | null;
   };
