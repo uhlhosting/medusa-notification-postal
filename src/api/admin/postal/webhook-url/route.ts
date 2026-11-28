@@ -20,6 +20,9 @@ const getConfiguredBackendOrigin = () =>
   toAbsoluteOrigin(process.env.VITE_BACKEND_URL)
 
 export const GET = async (req: AuthenticatedMedusaRequest, res: MedusaResponse) => {
+  res.setHeader("Cache-Control", "no-store, private, max-age=0")
+  res.setHeader("Pragma", "no-cache")
+
   const service = resolvePostalModule<PostalSettingService>(req.scope)
   const settings = await getPostalSettings(service)
   const token = String(settings.webhook_token || "").trim()

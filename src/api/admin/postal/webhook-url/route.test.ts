@@ -42,8 +42,11 @@ const invokeGet = async (options: {
     scope: { resolve: () => null },
   } as any
 
-  const responseBody: any = {}
+  const responseBody: any = { headers: {} }
   const res = {
+    setHeader(key: string, value: string) {
+      responseBody.headers[key] = value
+    },
     status(code: number) {
       responseBody.status = code
       return {
@@ -76,6 +79,8 @@ test("admin webhook url route returns tokenized callback details", async () => {
   })
 
   assert.equal(body.status, 200)
+  assert.equal(body.headers["Cache-Control"], "no-store, private, max-age=0")
+  assert.equal(body.headers.Pragma, "no-cache")
   assert.equal(body.payload.token, "token_123")
   assert.equal(body.payload.path, "/postal/webhooks/token_123")
   assert.equal(
@@ -179,11 +184,15 @@ test("admin webhook url route falls back to VITE backend origin when MEDUSA back
 })
 
 test("admin webhook url route fails when the token is missing", async () => {
+  const headers: Record<string, string> = {}
   const req = {
     headers: {},
     scope: { resolve: () => null },
   } as any
   const res = {
+    setHeader: (key: string, value: string) => {
+      headers[key] = value
+    },
     status: () => ({ json: () => undefined }),
   } as any
 
@@ -191,6 +200,8 @@ test("admin webhook url route fails when the token is missing", async () => {
   delete process.env.POSTAL_WEBHOOK_TOKEN
   try {
     await assert.rejects(() => GET(req, res), MedusaError)
+    assert.equal(headers["Cache-Control"], "no-store, private, max-age=0")
+    assert.equal(headers.Pragma, "no-cache")
   } finally {
     if (previous === undefined) {
       delete process.env.POSTAL_WEBHOOK_TOKEN
