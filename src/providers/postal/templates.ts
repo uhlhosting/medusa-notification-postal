@@ -132,8 +132,28 @@ const readHtmlCommentEnd = (value: string, tagStart: number) => {
     return null
   }
 
-  const closeStart = value.indexOf("-->", tagStart + 2)
-  return closeStart === -1 ? value.length : closeStart + 3
+  // "-->" and "--!>" both close a comment, and the search starts inside
+  // "<!--" so "<!-->" and "<!--->" close at once, as in the WHATWG tokenizer.
+  // The cursor only moves forward, so the scan stays linear.
+  let cursor = tagStart + 2
+  for (;;) {
+    const dashes = value.indexOf("--", cursor)
+    if (dashes === -1) {
+      return value.length
+    }
+    if (value[dashes + 2] === ">") {
+      return dashes + 3
+    }
+    // "<!--!>" stays open: the opener's own dashes never start "--!>".
+    if (
+      dashes >= tagStart + 4 &&
+      value[dashes + 2] === "!" &&
+      value[dashes + 3] === ">"
+    ) {
+      return dashes + 4
+    }
+    cursor = dashes + 1
+  }
 }
 
 type HtmlTagScanState =
@@ -145,6 +165,8 @@ type HtmlTagScanState =
   | "single-quoted-value"
   | "double-quoted-value"
   | "unquoted-value"
+
+const UNTERMINATED_QUOTE = -2
 
 const findHtmlTagEnd = (value: string, tagStart: number) => {
   let state: HtmlTagScanState = "tag-name"
@@ -175,7 +197,7 @@ const findHtmlTagEnd = (value: string, tagStart: number) => {
     }
 
     if (state === "tag-name") {
-      if (isHtmlWhitespace(char)) {
+      if (isHtmlWhitespace(char) || char === "/") {
         state = "before-attribute-name"
       }
       continue
@@ -192,6 +214,8 @@ const findHtmlTagEnd = (value: string, tagStart: number) => {
     if (state === "attribute-name") {
       if (isHtmlWhitespace(char)) {
         state = "after-attribute-name"
+      } else if (char === "/") {
+        state = "before-attribute-name"
       } else if (char === "=") {
         state = "before-attribute-value"
       }
@@ -202,7 +226,12 @@ const findHtmlTagEnd = (value: string, tagStart: number) => {
       if (isHtmlWhitespace(char)) {
         continue
       }
-      state = char === "=" ? "before-attribute-value" : "attribute-name"
+      state =
+        char === "="
+          ? "before-attribute-value"
+          : char === "/"
+            ? "before-attribute-name"
+            : "attribute-name"
       continue
     }
 
@@ -218,13 +247,16 @@ const findHtmlTagEnd = (value: string, tagStart: number) => {
     }
   }
 
-  return -1
+  return state === "single-quoted-value" || state === "double-quoted-value"
+    ? UNTERMINATED_QUOTE
+    : -1
 }
 
 export const stripPostalHtml = (value: string) => {
   const text: string[] = []
   let cursor = 0
   let rawTextTag: RawTextTag | null = null
+  let quoteAware = true
 
   // All searches start at the monotonically increasing cursor. Malformed or
   // unterminated tags therefore require one bounded scan, not repeated suffix
@@ -259,7 +291,17 @@ export const stripPostalHtml = (value: string) => {
       continue
     }
 
-    const tagEnd = findHtmlTagEnd(value, tagStart)
+    let tagEnd = quoteAware
+      ? findHtmlTagEnd(value, tagStart)
+      : value.indexOf(">", tagStart + 1)
+    if (tagEnd === UNTERMINATED_QUOTE) {
+      // A quote left open ran to the end of the input. Fall back to the first
+      // ">" for this and every later tag: the remaining markup never becomes
+      // visible text, and no later tag rescans to the end (that would be
+      // quadratic).
+      quoteAware = false
+      tagEnd = value.indexOf(">", tagStart + 1)
+    }
     if (tagEnd === -1) {
       text.push(value.slice(tagStart))
       break

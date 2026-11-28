@@ -112,6 +112,48 @@ test("resolvePostalTemplate treats quotes in unquoted urls as attribute text", (
   assert.equal(resolved.text, "Sale")
 })
 
+test("resolvePostalTemplate keeps greater-than signs inside quoted attributes", () => {
+  for (const html of [
+    "<p title=\"2 > 1\">Hello</p>",
+    "<p title='2 > 1'>Hello</p>",
+    "<img src=\"a>b\"/>Hello",
+    "<img/src=\"a>b\">Hello",
+    "<p a/b=\"x>y\">Hello</p>",
+  ]) {
+    assert.equal(resolvePostalTemplate("custom-template", { html }).text, "Hello")
+  }
+})
+
+test("resolvePostalTemplate closes html comments like the HTML tokenizer", () => {
+  for (const [html, text] of [
+    ["<!-->visible--><p>after</p>", "visible--> after"],
+    ["<!--->visible--><p>after</p>", "visible--> after"],
+    ["<p>Hello</p><!-- note --!><p>world</p>", "Hello world"],
+    ["<p>Hello</p><!-- never closed <p>hidden</p>", "Hello"],
+    ["<!--!> hidden -->visible", "visible"],
+    ["<!----!>visible", "visible"],
+  ]) {
+    assert.equal(resolvePostalTemplate("custom-template", { html }).text, text)
+  }
+})
+
+test("resolvePostalTemplate never exposes markup after an unbalanced quote", () => {
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: "<a href=\"https://example.com>Click</a><p>more</p>",
+  })
+
+  assert.equal(resolved.text, "Click more")
+})
+
+test("resolvePostalTemplate rescans an unbalanced quote only once", () => {
+  // Every tag here hides its first ">" in a closed quote and runs into the
+  // final open quote. Rescanning each one to the end would be quadratic.
+  const html = "<a b='>'".repeat(20_000) + " c=\""
+  const startedAt = Date.now()
+  resolvePostalTemplate("custom-template", { html })
+  assert.ok(Date.now() - startedAt < 2_000)
+})
+
 test("resolvePostalTemplate preserves unterminated tag prefixes as visible text", () => {
   for (const html of [
     "<".repeat(256),
