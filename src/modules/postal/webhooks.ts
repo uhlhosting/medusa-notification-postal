@@ -79,12 +79,89 @@ const pickString = (...values: unknown[]) => {
 const pickIdentifier = (...values: unknown[]) => pickString(...values.map(value =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? String(value) : value))
 
-// Stable across JSON property order and callback retries. Only the digest is
-// stored; addresses, click URLs and other callback content remain redacted.
+const MAX_CANONICAL_JSON_DEPTH = 32
+const MAX_CANONICAL_JSON_NODES = 10_000
+const MAX_CANONICAL_JSON_PROPERTIES = 5_000
+
+type CanonicalJsonTask =
+  | { kind: "value"; value: unknown; depth: number }
+  | { kind: "text"; text: string }
+
+const throwWebhookComplexityError = (): never => {
+  throw new MedusaError(
+    MedusaError.Types.INVALID_DATA,
+    "Postal webhook payload exceeds replay complexity limits"
+  )
+}
+
+// Stable across JSON property order and callback retries. Iterative traversal
+// avoids consuming the call stack, while explicit budgets bound work for the
+// UUID-less fallback. Only the digest is stored; callback content stays redacted.
 const canonicalJson = (value: unknown): string => {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
-  if (value && typeof value === "object") return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(",")}}`
-  return JSON.stringify(value) ?? "null"
+  const output: string[] = []
+  const tasks: CanonicalJsonTask[] = [{ kind: "value", value, depth: 0 }]
+  let nodeCount = 1
+  let propertyCount = 0
+
+  while (tasks.length) {
+    const task = tasks.pop()!
+    if (task.kind === "text") {
+      output.push(task.text)
+      continue
+    }
+
+    if (task.depth > MAX_CANONICAL_JSON_DEPTH) {
+      throwWebhookComplexityError()
+    }
+
+    if (Array.isArray(task.value)) {
+      if (nodeCount + task.value.length > MAX_CANONICAL_JSON_NODES) {
+        throwWebhookComplexityError()
+      }
+      nodeCount += task.value.length
+      output.push("[")
+      tasks.push({ kind: "text", text: "]" })
+      for (let index = task.value.length - 1; index >= 0; index--) {
+        if (index < task.value.length - 1) {
+          tasks.push({ kind: "text", text: "," })
+        }
+        tasks.push(index in task.value
+          ? { kind: "value", value: task.value[index], depth: task.depth + 1 }
+          : { kind: "text", text: "" })
+      }
+      continue
+    }
+
+    if (task.value && typeof task.value === "object") {
+      const record = task.value as Record<string, unknown>
+      const keys = Object.keys(record)
+      if (
+        propertyCount + keys.length > MAX_CANONICAL_JSON_PROPERTIES ||
+        nodeCount + keys.length > MAX_CANONICAL_JSON_NODES
+      ) {
+        throwWebhookComplexityError()
+      }
+      propertyCount += keys.length
+      nodeCount += keys.length
+      keys.sort()
+      output.push("{")
+      tasks.push({ kind: "text", text: "}" })
+      for (let index = keys.length - 1; index >= 0; index--) {
+        const key = keys[index]!
+        if (index < keys.length - 1) {
+          tasks.push({ kind: "text", text: "," })
+        }
+        tasks.push({ kind: "value", value: record[key], depth: task.depth + 1 })
+        tasks.push({ kind: "text", text: ":" })
+        tasks.push({ kind: "text", text: JSON.stringify(key)! })
+      }
+      continue
+    }
+
+    output.push(JSON.stringify(task.value) ?? "null")
+  }
+
+  return output.join("")
 }
 
 const pickNestedTag = (value: unknown) =>
