@@ -168,17 +168,21 @@ export type PostalSandboxConfig = {
  * instead. Silently swallowing real mail is a worse failure than the one this
  * fixes, so the switch fails closed and non-production environments opt in.
  *
- * The recipient is POSTAL_TEST_TO, the address the admin's Postal settings
- * already call the test recipient. The module's boot loader copies the saved
- * setting into the environment, so this follows the admin UI without a provider
- * having to read the database.
+ * The recipient comes from the module's immutable boot snapshot when the admin
+ * saved one, with POSTAL_TEST_TO as the environment fallback. The provider does
+ * not read the database on each send, and request-path saves still take effect
+ * only after a restart.
  */
-export const resolvePostalSandbox = (): PostalSandboxConfig => {
+export const resolvePostalSandbox = (
+  bootRecipient?: string | null
+): PostalSandboxConfig => {
   const flag = String(process.env.POSTAL_SANDBOX || "").trim().toLowerCase()
+  const savedRecipient = String(bootRecipient || "").trim()
 
   return {
     enabled: TRUTHY.has(flag),
-    recipient: String(process.env.POSTAL_TEST_TO || "").trim(),
+    recipient:
+      savedRecipient || String(process.env.POSTAL_TEST_TO || "").trim(),
   }
 }
 
@@ -642,30 +646,24 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     subjectPrefix: string
   } {
     const passthrough = { ...recipients, headers: {}, subjectPrefix: "" }
-    const sandbox = resolvePostalSandbox()
+    const bootSettings = this.settingsService_?.bootSettings
+    const bootRecipient =
+      bootSettings && !("unavailable" in bootSettings)
+        ? bootSettings.test_to
+        : undefined
+    const sandbox = resolvePostalSandbox(bootRecipient)
 
     if (!sandbox.enabled) {
       return passthrough
     }
 
-    // Enabled but unconfigured. Refusing would make every non-production
-    // deployment unable to send at all, including the ones that only ever mail
-    // their own operators, so this says so loudly and sends as addressed.
-    if (!sandbox.recipient) {
-      if (!PostalNotificationService.warnedAboutUnconfiguredSandbox) {
-        PostalNotificationService.warnedAboutUnconfiguredSandbox = true
-        this.logger_.info(
-          "Postal sandbox is on but POSTAL_TEST_TO is empty, so mail is being sent to its real recipients. Set POSTAL_TEST_TO, or set POSTAL_SANDBOX=false if this environment is meant to send real mail."
-        )
-      }
-
-      return passthrough
+    if (!isSingleEmailAddress(sandbox.recipient)) {
+      throw new MedusaError(
+        MedusaError.Types.UNEXPECTED_STATE,
+        "Postal sandbox requires one plain ASCII test recipient"
+      )
     }
 
-    PostalNotificationService.assertNoHeaderInjection(
-      sandbox.recipient,
-      "sandbox recipient"
-    )
     for (const recipient of [
       ...recipients.to,
       ...recipients.cc,
@@ -706,8 +704,6 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       subjectPrefix,
     }
   }
-
-  private static warnedAboutUnconfiguredSandbox = false
 
   private static assertNoHeaderInjection(value: string, field: string): void {
     if (CRLF_REGEX.test(value)) {
