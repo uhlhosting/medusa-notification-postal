@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { MedusaError } from "@medusajs/framework/utils"
 import {
+  POSTAL_MAX_HTML_LENGTH,
   PostalNotificationService,
   resolvePostalSandbox,
   resolveRequestTimeoutMs,
@@ -202,6 +203,45 @@ test("validates options and builds a send payload", async () => {
   } as never)
 
   assert.deepEqual(result, { id: "msg_1" })
+})
+
+test("send rejects oversized HTML from either content source before transport", async () => {
+  const service = createService()
+  const oversizedHtml = "<".repeat(POSTAL_MAX_HTML_LENGTH + 1)
+  let transportCalled = false
+  globalThis.fetch = (async () => {
+    transportCalled = true
+    throw new Error("transport must not be called")
+  }) as unknown as typeof fetch
+
+  await assert.rejects(
+    () =>
+      service.send({
+        to: ["user@example.com"],
+        content: {
+          subject: "Order confirmation",
+          html: oversizedHtml,
+          text: "Explicit plain body",
+        },
+        template: "order-placed",
+      } as never),
+    /Postal notification HTML exceeds the 2 MiB limit/
+  )
+
+  await assert.rejects(
+    () =>
+      service.send({
+        to: ["user@example.com"],
+        provider_data: {
+          subject: "Order confirmation",
+          html: oversizedHtml,
+          text: "Explicit plain body",
+        },
+        template: "order-placed",
+      } as never),
+    /Postal notification HTML exceeds the 2 MiB limit/
+  )
+  assert.equal(transportCalled, false)
 })
 
 test("send rejects CR/LF header injection in subject and recipients", async () => {

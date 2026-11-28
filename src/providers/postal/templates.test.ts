@@ -80,6 +80,36 @@ test("resolvePostalTemplate derives text from html when text is missing", () => 
   assert.equal(resolved.text, "Hello world")
 })
 
+test("resolvePostalTemplate omits style and script bodies from derived text", () => {
+  const resolved = resolvePostalTemplate("custom-template", {
+    html: "<style>body { color: red }</style><p>Hello &amp; team</p><script>alert(1)</script>",
+  })
+
+  assert.equal(resolved.text, "Hello & team")
+})
+
+test("resolvePostalTemplate preserves unterminated tag prefixes as visible text", () => {
+  for (const html of [
+    "<".repeat(256),
+    "<style".repeat(256),
+    "<script".repeat(256),
+  ]) {
+    const resolved = resolvePostalTemplate("custom-template", { html })
+    assert.equal(resolved.text, html)
+  }
+})
+
+test("resolvePostalTemplate preserves explicit text beside malformed html", () => {
+  const html = "<style".repeat(256)
+  const resolved = resolvePostalTemplate("custom-template", {
+    html,
+    text: "Explicit plain body",
+  })
+
+  assert.equal(resolved.html, html)
+  assert.equal(resolved.text, "Explicit plain body")
+})
+
 test("resolvePostalTemplate derives html from text when html is missing", () => {
   const resolved = resolvePostalTemplate("custom-template", {
     subject: "Custom subject",
