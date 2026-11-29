@@ -49,10 +49,7 @@ test("postal settings schema rejects secret-bearing URL components", () => {
     "https://postal.example.com#",
   ]) {
     assert.equal(
-      postalSettingsSchema.safeParse({
-        action: "save",
-        settings: { base_url },
-      }).success,
+      postalSettingsSchema.safeParse({ base_url }).success,
       false
     )
   }
@@ -65,10 +62,7 @@ test("postal settings schema preserves ordinary URL paths and blank clears", () 
     "",
   ]) {
     assert.equal(
-      postalSettingsSchema.safeParse({
-        action: "save",
-        settings: { base_url },
-      }).success,
+      postalSettingsSchema.safeParse({ base_url }).success,
       true
     )
   }
@@ -76,6 +70,6 @@ test("postal settings schema preserves ordinary URL paths and blank clears", () 
 
 test("settings schema rejects a base_url with control characters", () => {
   for (const base_url of ["https://postal.exa\tmple.com", "https://postal.example.com/a\nb", "https://postal.example.com/\u0001x"]) {
-    assert.equal(postalSettingsSchema.safeParse({ action: "save", settings: { base_url } }).success, false, JSON.stringify(base_url))
+    assert.equal(postalSettingsSchema.safeParse({ base_url }).success, false, JSON.stringify(base_url))
   }
 })

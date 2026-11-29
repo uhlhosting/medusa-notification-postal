@@ -22,6 +22,7 @@ import { isSingleEmailAddress } from "../address"
 // The webhook side matches this exact prefix to attribute callbacks back to the
 // plugin, so writer and reader must share one definition.
 import { POSTAL_WEBHOOK_TAG_PREFIX } from "../../../modules/postal/webhooks"
+import { isSafePostalBaseUrl } from "../../../modules/postal/base-url"
 
 const CRLF_REGEX = /[\r\n]/
 
@@ -183,21 +184,14 @@ const parsePostalOptions = (
     throw invalidOption("Postal API mode requires 'base_url'")
   }
 
-  let parsedBaseUrl: URL
-  try {
-    parsedBaseUrl = new URL(baseUrl)
-  } catch {
+  if (!URL.canParse(baseUrl)) {
     throw invalidOption("Postal 'base_url' must be a valid absolute URL")
   }
-  if (
-    (parsedBaseUrl.protocol !== "http:" && parsedBaseUrl.protocol !== "https:") ||
-    parsedBaseUrl.username ||
-    parsedBaseUrl.password ||
-    parsedBaseUrl.search ||
-    parsedBaseUrl.hash
-  ) {
+  // Same predicate as the admin settings schema: also refuses an empty "?" or
+  // "#" and control characters, which URL.search/URL.hash do not report.
+  if (!isSafePostalBaseUrl(baseUrl)) {
     throw invalidOption(
-      "Postal 'base_url' must use http/https without credentials, query or fragment"
+      "Postal 'base_url' must use http/https without credentials, query, fragment or control characters"
     )
   }
 
