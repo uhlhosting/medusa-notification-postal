@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.0.3](https://github.com/uhlhosting/medusa-notification-postal/compare/v4.0.2...v4.0.3) (2026-11-29)
+
+### Bug Fixes
+
+* **admin:** fit the templates table into its column on the settings page ([1c9831e](https://github.com/uhlhosting/medusa-notification-postal/commit/1c9831e966ec0dea09ea8ffe5f64bbff1b9df6d4))
+
 ## [4.0.2](https://github.com/uhlhosting/medusa-notification-postal/compare/v4.0.1...v4.0.2) (2026-11-29)
 
 Brings the fixes that had landed only on the GitHub mirror ([#89](https://github.com/uhlhosting/medusa-notification-postal/pull/89)–[#102](https://github.com/uhlhosting/medusa-notification-postal/pull/102)) into 4.x.
