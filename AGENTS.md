@@ -67,7 +67,7 @@
 1. Versioning and releases are automated with **semantic-release** on the default branch, per GitLab's documented example (`docs.gitlab.com/ci/examples/semantic-release/`). Commits MUST follow Conventional Commits (`fix:` → patch, `feat:` → minor, `feat!:`/`BREAKING CHANGE:` → major) — the commit type drives the version bump; never hand-edit `package.json` version.
 2. The `release:semantic` job (stage `deploy`, default branch only) runs `pnpm exec semantic-release`, which computes the next version, publishes to the GitLab npm registry (authenticated with the ephemeral `CI_JOB_TOKEN` via a generated `.npmrc`), creates a GitLab Release with generated notes, and commits the bumped `package.json` + `v*` tag back to the default branch.
 3. semantic-release requires a masked project CI/CD variable `GITLAB_TOKEN` (scopes `api` + `write_repository`) allowed to push to the protected default branch and create protected `v*` tags. The npm publish uses `CI_JOB_TOKEN`, not a static npm token. The GitLab package registry does not support provenance, so the release job sets `NPM_CONFIG_PROVENANCE=false`.
-4. The semantic-release plugin chain and options live in `.releaserc.json`; keep it aligned with the plugins declared in `devDependencies`.
+4. The semantic-release plugin chain and options live in `.releaserc.json`; keep it aligned with the plugins declared in `devDependencies`. `@semantic-release/changelog` prepends each release's notes to `CHANGELOG.md` (shipped in the package) before `@semantic-release/npm` packs it, and `@semantic-release/git` commits it with `package.json`. The notes generator's `host` is `https://github.com`: the public mirror carries the same owner/repository, so commit, compare and `#N` links resolve for npm and GitHub readers.
 5. Keep release validation in the repo: `release:verify` (`pnpm release:check`) must pass before `release:semantic` runs (`needs`).
 6. Onboarding/reconciliation: semantic-release derives the last release from git tags, so every published version must have a matching `v<version>` tag reachable from the default branch (e.g. the `v0.1.17` baseline tag added when adopting semantic-release).
 7. GitHub npm publishing (public npmjs) uses OIDC Trusted Publishing. Tag pushes and manual dispatches must target the protected `v<package version>` tag, whose commit exactly matches the checked-out SHA and is reachable from canonical `main`; a branch-targeted dispatch must fail before repository-controlled commands run. A tag counts as protected only under an active GitHub tag ruleset covering `refs/tags/v*` (block update and deletion, not creation, so the mirror can push new tags). The `npm-publish.yml` job targets the `npm-production` environment, which requires a manual reviewer approval; **an unapproved deployment expires after 30 days and the run is recorded as failed — no package is published.** Approve or reject each publish run deliberately; never leave it pending.
@@ -143,6 +143,8 @@ quiet fix leaves a live credential in a transcript nobody knows to purge.
   `BREAKING CHANGE:` footer releases a major.
 - `chore(deps)` releases a patch. This is the workspace-wide pattern for
   dependency updates that must reach the published package.
+- `docs(readme)` releases a patch: the README ships in the package and is the
+  npm page, so a README fix reaches npm only through a release.
 - Other `build`, `chore`, `ci`, `docs`, `refactor`, `style`, and
   `test` commits do not release.
 - Do not use `fix` or `feat` only to force a release. The subject must describe

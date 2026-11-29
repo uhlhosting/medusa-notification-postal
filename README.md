@@ -1,106 +1,61 @@
 # @uhlhosting/medusa-notification-postal
 
-## Medusa compatibility
-
-This release targets Medusa 2.23.0, Medusa UI 4.3.0 and React 19.3.1.
-Admin extensions must be rebuilt with this dependency set. Development uses
-TypeScript 6.0.3 to satisfy Medusa UI's transitive type requirements.
-
-[![coverage](https://gitlab.uhlhost.net/uhlhosting/medusa-notification-postal/badges/main/coverage.svg?job=test)](https://gitlab.uhlhost.net/uhlhosting/medusa-notification-postal/-/jobs?scope=all&ref_type=branches&ref=main)
+[![npm version](https://img.shields.io/npm/v/@uhlhosting/medusa-notification-postal.svg)](https://www.npmjs.com/package/@uhlhosting/medusa-notification-postal)
+[![license](https://img.shields.io/npm/l/@uhlhosting/medusa-notification-postal.svg)](https://github.com/uhlhosting/medusa-notification-postal/blob/main/LICENSE)
 
 A production-ready Postal notification provider for Medusa. Designed for reliable transactional email delivery through Postal's HTTP API, strong configuration validation, and native use through Medusa’s Notification Module: `createNotifications` and `sendNotificationsStep`, with no send workflow of its own.
 
-## Release
+## Contents
 
-- Current package version: [![npm version](https://img.shields.io/npm/v/@uhlhosting/medusa-notification-postal.svg)](https://www.npmjs.com/package/@uhlhosting/medusa-notification-postal)
-- License: `MIT`
-- Changelog: [`CHANGELOG.md`](./CHANGELOG.md)
+- [Medusa compatibility](#medusa-compatibility)
+- [Installation](#installation)
+- [Options](#options)
+- [Usage](#usage)
+- [Sending notifications](#sending-notifications)
+- [Postal Webhooks](#postal-webhooks)
+- [Admin API](#admin-api)
+- [Upgrading](#upgrading)
+- [Changelog](https://github.com/uhlhosting/medusa-notification-postal/blob/main/CHANGELOG.md)
 
-## Versioning and Medusa compatibility
+## Medusa compatibility
+
+The current release declares these exact peers:
+
+| Dependency | Version |
+| --- | --- |
+| Medusa (`@medusajs/medusa`, `framework`, `admin-sdk`, `dashboard`, `js-sdk`, `icons`, `admin-shared`) | `2.23.1` |
+| Medusa UI (`@medusajs/ui`) | `4.3.1` |
+| React (the Admin stack of the Medusa dashboard) | `19.3.1` |
+| Node.js | `>= 22.22.0` |
+
+Admin extensions must be rebuilt with this dependency set. Development uses TypeScript 6.0.3 to satisfy Medusa UI's transitive type requirements.
 
 This plugin follows its own [semantic versioning](https://semver.org/); its version does not mirror Medusa's. A plugin changes for its own reasons (features, fixes, security), and Medusa releases do not always require a plugin change, so tying the two would force empty releases and hide real breaking changes.
 
-Compatibility is declared by the exact `@medusajs/*` peer dependency versions in `package.json`. The peers move together, and a change to the supported Medusa version is noted in the release notes. Check the table before upgrading.
+Compatibility is declared by the exact `@medusajs/*` peer dependency versions in `package.json`. The peers move together, and a change to the supported Medusa version is noted in the release notes. Check the table before upgrading:
 
-| Plugin version | Medusa version |
-| -------------- | -------------- |
-| `1.1.4` through `3.0.1` | `2.22.6` |
-| `3.0.2` through `3.0.3` | `2.22.7` |
-| `3.0.4` and `4.0.0` | `2.23.0` |
+| Plugin version | Medusa version | Medusa UI |
+| -------------- | -------------- | --------- |
+| `1.1.4` through `3.0.1` | `2.22.6` | `4.2.13` |
+| `3.0.2` through `3.0.3` | `2.22.7` | `4.2.14` |
+| `3.0.4` and `4.0.0` | `2.23.0` | `4.3.0` |
+| `4.0.1` and later | `2.23.1` | `4.3.1` |
 
-These rows describe declared Medusa peers, not API compatibility between plugin majors. Follow each major release's migration notes. In particular, `4.0.0` uses UI `4.3.0` and the React 19 Admin stack. Medusa `2.23.1` is not covered by the current exact peers; qualify and publish compatibility before adopting that patch.
+These rows describe declared Medusa peers, not API compatibility between plugin majors. Follow each major release's [upgrade notes](#upgrading). In particular, `4.0.0` moved to UI `4.3` and the React 19 Admin stack. A newer Medusa patch is not covered until a release qualifies it and adds a row here.
 
-Add a row whenever a release changes the supported Medusa version.
+Release notes for every version are in the [changelog](https://github.com/uhlhosting/medusa-notification-postal/blob/main/CHANGELOG.md), which semantic-release updates on each release.
 
-## Options
+## Installation
 
-The package has two sets of options: the **provider** options, under the Notification Module, and the **plugin** options, on the `plugins` entry. See [Usage](#usage) for where each goes.
+```bash
+npm install @uhlhosting/medusa-notification-postal
+# or
+pnpm add @uhlhosting/medusa-notification-postal
+# or
+yarn add @uhlhosting/medusa-notification-postal
+```
 
-### Provider options
-
-- `auth_type` - Postal API mode
-- `from` - default sender e-mail address
-- `base_url` - Postal base URL, for example `https://postal.example.com`
-- `api_key` - Postal server API key used in `X-Server-API-Key`
-- `request_timeout_ms` - outbound Postal HTTP timeout in ms. Optional. It takes precedence over `POSTAL_REQUEST_TIMEOUT_MS`, falls back to that variable and then to `10000`, and is clamped to 1000-60000.
-
-`auth_type` only accepts `smtp-api` (the Postal HTTP API); any other value is rejected at startup.
-
-### Plugin options
-
-Every plugin option is off unless you set it, so upgrading changes nothing for a store that does not configure them.
-
-| Option | Default | Effect |
-| --- | --- | --- |
-| `notification_retention_days` | unset (off) | A daily job (`postal-purge-expired-notifications`, 03:30) hard-deletes **every** row in Medusa's core `notification` table created more than this many days ago, whatever its provider, channel, template, resource or status. |
-| `webhook_event_retention_days` | unset (off) | A daily job (`postal-purge-webhook-events`, 03:40) hard-deletes redacted `postal_webhook_events` delivery metadata created more than this many days ago. Recipient addresses and raw Postal payloads are never retained. |
-| `ignore_engagement_webhooks` | `false` | `MessageLinkClicked` and `MessageLoaded` callbacks are acknowledged but neither stored nor emitted as `postal.clicked` / `postal.loaded`. Delivery outcomes (sent, delayed, failed, held, bounced, DNS errors) are still recorded. |
-
-The retention options take a whole number of days from 1 to 7300, as a number or a numeric string. Any other value leaves that purge off, and the job logs a warning that names the option but not the value. Job schedules are fixed in the job files; the periods are read from the plugin module at run time. The jobs log counts and cutoffs only, never recipients or content.
-
-Webhook purge additionally requires a published receipt with no publication owner or lease expiry. Unpublished work and any lease metadata survive regardless of age, including expired or inconsistent leases, so retention cannot discard recoverable delivery work. Investigate unresolved receipts rather than deleting them to force progress. Published, unleased metadata retains the configured creation-time cutoff; notification retention is unchanged. Approve the replay horizon before enabling callback retention.
-
-`notification_retention_days` is deliberately provider-neutral. The `notification` table is shared by every notification provider in the store, and each row is delivery metadata (recipient, template, provider message id, sometimes a Reply-To address) with no retention of its own. Before you set it, check that nothing in your store relies on old rows: a notification `idempotency_key` only deduplicates while its row exists.
-
-### Environment variables
-
-The provider options above are typically wired from environment variables. The plugin also reads the following at runtime:
-
-| Variable | Secret | Purpose |
-| --- | --- | --- |
-| `POSTAL_AUTH_TYPE` | no | Auth mode; only `smtp-api` is supported (default `smtp-api`). |
-| `POSTAL_FROM` | no | Default sender address (`from` option): one plain address such as `shop@example.com`, without a display name (use `provider_data.from_name` for that). |
-| `POSTAL_BASE_URL` | no | Postal base URL (`base_url` option). Must be `http`/`https`. Internal self-hosted DNS names are supported; `localhost` and literal private, loopback or link-local IP addresses are rejected before a request. Credentials/query/fragment and redirects are forbidden; restrict configuration access and egress. |
-| `POSTAL_API_KEY` | **yes** | Postal server API key (`api_key` option). |
-| `POSTAL_WEBHOOK_TOKEN` | **yes** | Shared secret in the tokenized webhook path. Required for webhooks and not generated: until it is set the webhook route rejects every call and the admin shows no callback URL. |
-| `POSTAL_WEBHOOK_PUBLIC_KEY` | no | Postal's RSA public key (PEM, JWK, or the single-key JWKS from `/.well-known/jwks.json`). When set, webhooks must also carry a valid Postal signature. |
-| `POSTAL_REQUEST_TIMEOUT_MS` | no | Outbound Postal HTTP timeout in ms (default `10000`, clamped to 1000-60000). The `request_timeout_ms` provider option wins when set. The deadline includes body consumption and responses are capped at 1 MiB. |
-| `POSTAL_TEST_TO` | no | Recipient for admin test sends, and the address sandbox mode redirects to when no test recipient is saved in the admin. |
-| `POSTAL_SANDBOX` | no | `true` redirects every recipient to `POSTAL_TEST_TO` (see [Sandbox mode](#sandbox-mode)). Off unless set. |
-| `MEDUSA_BACKEND_URL` | no | Origin for the absolute webhook callback URL shown in the admin (`VITE_BACKEND_URL` is the fallback). Request `Origin`/`Host`/`X-Forwarded-*` headers are never used for it. |
-
-Apart from the dedicated `DASHBOARD_POSTAL_ACTIVITY_*` variables of the capability-only `GET /dashboard/postal/activity` route (see [docs/dashboard-postal-activity.md](docs/dashboard-postal-activity.md)), no other variables are read. The template registry, the webhook tag prefix (`uhlhosting.medusa-notification-postal:`), the webhook events table (`postal_webhook_events`), the provider identifier (`notification-postal`) and the module name (`postalPlugin`) are fixed in code and cannot be overridden from the environment.
-
-Keep the secret variables out of logs and client-visible surfaces; the admin settings endpoint never returns them.
-
-### Sandbox mode
-
-A staging or preview deployment sends the same mail a production one does — order confirmations, quotes, contact enquiries — to the same real customers. Set `POSTAL_SANDBOX=true` there and every recipient is replaced by the test recipient instead: the one saved in the admin settings when the process started, otherwise `POSTAL_TEST_TO`.
-
-- `to`, `cc` and `bcc` all collapse to the single sandbox address, so nobody else is written to.
-- The original addresses are preserved in `X-Postal-Sandbox-To`, `-Cc` and `-Bcc`, alongside `X-Postal-Sandbox: true`. These are applied after the caller's own headers, so a notification cannot forge or overwrite them.
-- The subject is prefixed with the address it was meant for — `[sandbox: customer@example.com +3] Ihre Bestellung` — because one inbox now receives mail addressed to many different people, and the subject is the only part of that a mailbox list shows.
-
-The switch is explicit and off by default, for two reasons:
-
-- **`NODE_ENV` cannot stand in for it.** A typical Medusa container image sets `NODE_ENV=production` in its runtime stage, so staging, preview and production are all "production" to the running process and the value carries no signal.
-- **Neither can the presence of `POSTAL_TEST_TO`.** Production sets that too — it is the recipient of the admin's *send test email* button — so defaulting to on would turn one forgotten variable in production into every customer's order confirmation landing in an internal test inbox. Silently swallowing real mail is a worse failure than the one sandbox mode prevents, so it fails closed.
-
-If sandbox mode is on but no test recipient is configured, or the one configured is not one plain address (a list, a display name), every send fails before it reaches Postal (`Postal sandbox requires one plain ASCII test recipient` or `Postal sandbox recipient must be one plain ASCII email address`): the operator asked for a sandbox, so mail must not fall through to real people. Sandbox log lines carry recipient counts only, never addresses.
-
-### Settings persistence
-
-Non-secret settings edited in the admin (`from`, `base_url`, `test_to`) persist in the `postal_setting` table via the plugin module — run `medusa db:migrate` after installing. Secrets (`POSTAL_API_KEY`, `POSTAL_WEBHOOK_TOKEN`) are sourced from the environment/provider options only, are read-only in the admin UI, and are never written to disk. Changes that affect the constructed provider take effect after a backend restart. Configure Notification `dependencies: ["postalPlugin"]` as below. The module captures an immutable boot snapshot and the provider applies the saved sender and test recipient only when the saved destination exactly matches the operator-approved provider URL. Changing destinations requires updating host configuration and restarting; a mismatch blocks the provider before any request and retains the pending flag. Every save is a new settings revision. Once constructed with the snapshot, the provider acknowledges that exact revision in the background, so the restart notice clears without waiting for mail and a failed acknowledgment never fails a send. Medusa builds providers on first use, so the admin settings read resolves the provider and waits for this acknowledgment, and the first page load after a restart already shows the cleared notice; edits saved after the process started remain pending until another restart. The plugin never writes the environment into the settings row and never changes environment variables, so a field with no saved value always follows its variable. Without `dependencies: ["postalPlugin"]` the provider runs on its options and the environment alone and has no persisted settings contract. Clearing a field in the admin removes its saved override, so after the restart the value comes from the matching environment variable again; until then the admin shows a restart notice.
+Register the plugin and the provider as shown in [Usage](#usage), set the [environment variables](#environment-variables), then run `npx medusa db:migrate` before starting the server. pnpm projects also need the hoist and pin settings in [Admin extension and package managers](#admin-extension-and-package-managers).
 
 ## Usage
 
@@ -212,6 +167,76 @@ must resolve to the **same installed copy** the dashboard uses.
      `pnpm why @medusajs/dashboard` and `pnpm list react-hook-form
      react-router-dom` should then each show a single version. Repeat after
      every Medusa upgrade.
+
+## Options
+
+The package has two sets of options: the **provider** options, under the Notification Module, and the **plugin** options, on the `plugins` entry. See [Usage](#usage) for where each goes.
+
+### Provider options
+
+- `auth_type` - Postal API mode
+- `from` - default sender e-mail address
+- `base_url` - Postal base URL, for example `https://postal.example.com`
+- `api_key` - Postal server API key used in `X-Server-API-Key`
+- `request_timeout_ms` - outbound Postal HTTP timeout in ms. Optional. It takes precedence over `POSTAL_REQUEST_TIMEOUT_MS`, falls back to that variable and then to `10000`, and is clamped to 1000-60000.
+
+`auth_type` only accepts `smtp-api` (the Postal HTTP API); any other value is rejected at startup.
+
+### Plugin options
+
+Every plugin option is off unless you set it, so upgrading changes nothing for a store that does not configure them.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `notification_retention_days` | unset (off) | A daily job (`postal-purge-expired-notifications`, 03:30) hard-deletes **every** row in Medusa's core `notification` table created more than this many days ago, whatever its provider, channel, template, resource or status. |
+| `webhook_event_retention_days` | unset (off) | A daily job (`postal-purge-webhook-events`, 03:40) hard-deletes redacted `postal_webhook_events` delivery metadata created more than this many days ago. Recipient addresses and raw Postal payloads are never retained. |
+| `ignore_engagement_webhooks` | `false` | `MessageLinkClicked` and `MessageLoaded` callbacks are acknowledged but neither stored nor emitted as `postal.clicked` / `postal.loaded`. Delivery outcomes (sent, delayed, failed, held, bounced, DNS errors) are still recorded. |
+
+The retention options take a whole number of days from 1 to 7300, as a number or a numeric string. Any other value leaves that purge off, and the job logs a warning that names the option but not the value. Job schedules are fixed in the job files; the periods are read from the plugin module at run time. The jobs log counts and cutoffs only, never recipients or content.
+
+Webhook purge additionally requires a published receipt with no publication owner or lease expiry. Unpublished work and any lease metadata survive regardless of age, including expired or inconsistent leases, so retention cannot discard recoverable delivery work. Investigate unresolved receipts rather than deleting them to force progress. Published, unleased metadata retains the configured creation-time cutoff; notification retention is unchanged. Approve the replay horizon before enabling callback retention.
+
+`notification_retention_days` is deliberately provider-neutral. The `notification` table is shared by every notification provider in the store, and each row is delivery metadata (recipient, template, provider message id, sometimes a Reply-To address) with no retention of its own. Before you set it, check that nothing in your store relies on old rows: a notification `idempotency_key` only deduplicates while its row exists.
+
+### Environment variables
+
+The provider options above are typically wired from environment variables. The plugin also reads the following at runtime:
+
+| Variable | Secret | Purpose |
+| --- | --- | --- |
+| `POSTAL_AUTH_TYPE` | no | Auth mode; only `smtp-api` is supported (default `smtp-api`). |
+| `POSTAL_FROM` | no | Default sender address (`from` option): one plain address such as `shop@example.com`, without a display name (use `provider_data.from_name` for that). |
+| `POSTAL_BASE_URL` | no | Postal base URL (`base_url` option). Must be `http`/`https`. Internal self-hosted DNS names are supported; `localhost` and literal private, loopback or link-local IP addresses are rejected before a request. Credentials/query/fragment and redirects are forbidden; restrict configuration access and egress. |
+| `POSTAL_API_KEY` | **yes** | Postal server API key (`api_key` option). |
+| `POSTAL_WEBHOOK_TOKEN` | **yes** | Shared secret in the tokenized webhook path. Required for webhooks and not generated: until it is set the webhook route rejects every call and the admin shows no callback URL. |
+| `POSTAL_WEBHOOK_PUBLIC_KEY` | no | Postal's RSA public key (PEM, JWK, or the single-key JWKS from `/.well-known/jwks.json`). When set, webhooks must also carry a valid Postal signature. |
+| `POSTAL_REQUEST_TIMEOUT_MS` | no | Outbound Postal HTTP timeout in ms (default `10000`, clamped to 1000-60000). The `request_timeout_ms` provider option wins when set. The deadline includes body consumption and responses are capped at 1 MiB. |
+| `POSTAL_TEST_TO` | no | Recipient for admin test sends, and the address sandbox mode redirects to when no test recipient is saved in the admin. |
+| `POSTAL_SANDBOX` | no | `true` redirects every recipient to `POSTAL_TEST_TO` (see [Sandbox mode](#sandbox-mode)). Off unless set. |
+| `MEDUSA_BACKEND_URL` | no | Origin for the absolute webhook callback URL shown in the admin (`VITE_BACKEND_URL` is the fallback). Request `Origin`/`Host`/`X-Forwarded-*` headers are never used for it. |
+
+Apart from the dedicated `DASHBOARD_POSTAL_ACTIVITY_*` variables of the capability-only `GET /dashboard/postal/activity` route (see [docs/dashboard-postal-activity.md](docs/dashboard-postal-activity.md)), no other variables are read. The template registry, the webhook tag prefix (`uhlhosting.medusa-notification-postal:`), the webhook events table (`postal_webhook_events`), the provider identifier (`notification-postal`) and the module name (`postalPlugin`) are fixed in code and cannot be overridden from the environment.
+
+Keep the secret variables out of logs and client-visible surfaces; the admin settings endpoint never returns them.
+
+### Sandbox mode
+
+A staging or preview deployment sends the same mail a production one does — order confirmations, quotes, contact enquiries — to the same real customers. Set `POSTAL_SANDBOX=true` there and every recipient is replaced by the test recipient instead: the one saved in the admin settings when the process started, otherwise `POSTAL_TEST_TO`.
+
+- `to`, `cc` and `bcc` all collapse to the single sandbox address, so nobody else is written to.
+- The original addresses are preserved in `X-Postal-Sandbox-To`, `-Cc` and `-Bcc`, alongside `X-Postal-Sandbox: true`. These are applied after the caller's own headers, so a notification cannot forge or overwrite them.
+- The subject is prefixed with the address it was meant for — `[sandbox: customer@example.com +3] Ihre Bestellung` — because one inbox now receives mail addressed to many different people, and the subject is the only part of that a mailbox list shows.
+
+The switch is explicit and off by default, for two reasons:
+
+- **`NODE_ENV` cannot stand in for it.** A typical Medusa container image sets `NODE_ENV=production` in its runtime stage, so staging, preview and production are all "production" to the running process and the value carries no signal.
+- **Neither can the presence of `POSTAL_TEST_TO`.** Production sets that too — it is the recipient of the admin's *send test email* button — so defaulting to on would turn one forgotten variable in production into every customer's order confirmation landing in an internal test inbox. Silently swallowing real mail is a worse failure than the one sandbox mode prevents, so it fails closed.
+
+If sandbox mode is on but no test recipient is configured, or the one configured is not one plain address (a list, a display name), every send fails before it reaches Postal (`Postal sandbox requires one plain ASCII test recipient` or `Postal sandbox recipient must be one plain ASCII email address`): the operator asked for a sandbox, so mail must not fall through to real people. Sandbox log lines carry recipient counts only, never addresses.
+
+### Settings persistence
+
+Non-secret settings edited in the admin (`from`, `base_url`, `test_to`) persist in the `postal_setting` table via the plugin module — run `medusa db:migrate` after installing. Secrets (`POSTAL_API_KEY`, `POSTAL_WEBHOOK_TOKEN`) are sourced from the environment/provider options only, are read-only in the admin UI, and are never written to disk. Changes that affect the constructed provider take effect after a backend restart. Configure Notification `dependencies: ["postalPlugin"]` as below. The module captures an immutable boot snapshot and the provider applies the saved sender and test recipient only when the saved destination exactly matches the operator-approved provider URL. Changing destinations requires updating host configuration and restarting; a mismatch blocks the provider before any request and retains the pending flag. Every save is a new settings revision. Once constructed with the snapshot, the provider acknowledges that exact revision in the background, so the restart notice clears without waiting for mail and a failed acknowledgment never fails a send. Medusa builds providers on first use, so the admin settings read resolves the provider and waits for this acknowledgment, and the first page load after a restart already shows the cleared notice; edits saved after the process started remain pending until another restart. The plugin never writes the environment into the settings row and never changes environment variables, so a field with no saved value always follows its variable. Without `dependencies: ["postalPlugin"]` the provider runs on its options and the environment alone and has no persisted settings contract. Clearing a field in the admin removes its saved override, so after the restart the value comes from the matching environment variable again; until then the admin shows a restart notice.
 
 ## Sending notifications
 
@@ -804,7 +829,19 @@ Every `/admin` route requires an authenticated Medusa admin user (session, beare
 
 `/admin/postal/notifications` lists only notifications sent by the `postal` provider and selects `id`, `channel`, `template`, `status`, `external_id`, `provider_id` and `created_at`: never recipients, template data or provider payloads. `/admin/postal/webhooks` selects only `id`, `event_type`, `status`, `message_id`, `occurred_at` and `created_at`. Both reject any other query parameter, including `fields` and `order`.
 
-## 3.0.0 upgrade
+## Upgrading
+
+Run `npx medusa db:migrate` after every upgrade before starting the server.
+
+### 4.x
+
+- **4.0.0** requires Medusa `2.23.0` and the React 19 Admin stack (UI `4.3`); **4.0.1** moved the exact peers to Medusa `2.23.1` and UI `4.3.1`. Upgrade Medusa and the plugin together and rebuild the Admin.
+- **4.0.2** changes three behaviours:
+  - Sandbox mode (`POSTAL_SANDBOX=true`) with no test recipient now fails every send instead of mailing the real recipients ([Sandbox mode](#sandbox-mode)).
+  - `GET /admin/postal/messages/:id` opens only messages this plugin sent (a local `postal` notification with that `external_id` and the plugin tag); any other id answers `404`, and the response carries an allowlist of delivery fields.
+  - Admin test-send bodies and notification HTML are capped at 2 MiB measured in UTF-8 bytes; the settings `base_url` also refuses an empty `?`/`#` and control characters.
+
+### 3.0.0 upgrade
 
 3.0.0 is native only: the plugin no longer has a send workflow or a content contract of its own. You send through Medusa's Notification Module (see [Sending notifications](#sending-notifications)), and a notification that still uses the 2.x shape fails with `invalid_data` instead of being sent differently.
 
@@ -829,7 +866,7 @@ Also new:
 - **Postal's error code in failures.** A rejected send reads `Postal API request failed (HTTP 200, UnauthenticatedFromAddress)`; the provider's message text is still never echoed.
 - **Rows written by 2.x.** Notification rows created before the upgrade keep the full `provider_data` they were sent with, including subjects and bodies, and with them any invite, reset or verification links. Medusa shows them to Admin users who can read notifications. Set `notification_retention_days` (see [Plugin options](#plugin-options)) to purge old rows.
 
-## Production migration
+### Production migration
 
 The Medusa and UI versions in [Medusa compatibility](#medusa-compatibility) and the callback replay/publication migration are required. See [migration and deployment gates](docs/production-readiness-migration.md) before upgrading server/worker processes.
 
