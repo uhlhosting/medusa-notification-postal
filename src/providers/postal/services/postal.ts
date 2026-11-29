@@ -53,6 +53,32 @@ const isPostalApiObject = (value: unknown): value is PostalApiData =>
 
 export const POSTAL_MESSAGE_EXPANSIONS = ["status", "details"] as const
 
+export type PostalMessageInspection = {
+  id: number
+  status: { status: string | null } | null
+  details: {
+    rcpt_to: string | null
+    mail_from: string | null
+    subject: string | null
+    message_id: string | null
+    timestamp: number | null
+    tag: string | null
+  } | null
+  deliveries: Array<{
+    id: number
+    status: string | null
+    details: string | null
+    output: string | null
+    timestamp: number | null
+  }>
+}
+
+const inspectionString = (value: unknown): string | null =>
+  typeof value === "string" ? value : null
+
+const inspectionNumber = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null
+
 const isPostalApiList = (value: unknown): value is PostalApiData[] =>
   Array.isArray(value)
 
@@ -466,6 +492,54 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     return await this.requestPostalApi("messages/deliveries", {
       id: parsePostalMessageId(id),
     }, isPostalApiList)
+  }
+
+  /**
+   * The admin drawer's view of one message: an explicit allowlist of delivery
+   * fields, never raw Postal objects. A message without the plugin tag answers
+   * 404, so a stale or wrong local external id cannot open another
+   * application's message on a shared Postal server. The route checks the
+   * local notification mapping before calling this.
+   */
+  async inspectMessage(id: string | number): Promise<PostalMessageInspection> {
+    const numericId = parsePostalMessageId(id)
+    const message = await this.getMessageDetails(numericId)
+    const status = isPostalApiObject(message.status) ? message.status : null
+    const details = isPostalApiObject(message.details) ? message.details : null
+    const tag = inspectionString(details?.tag)
+
+    if (!tag?.startsWith(POSTAL_WEBHOOK_TAG_PREFIX)) {
+      throw new MedusaError(MedusaError.Types.NOT_FOUND, "Postal message not found")
+    }
+
+    const deliveries = await this.getMessageDeliveries(numericId)
+
+    return {
+      id: numericId,
+      status: status ? { status: inspectionString(status.status) } : null,
+      details: details
+        ? {
+            rcpt_to: inspectionString(details.rcpt_to),
+            mail_from: inspectionString(details.mail_from),
+            subject: inspectionString(details.subject),
+            message_id: inspectionString(details.message_id),
+            timestamp: inspectionNumber(details.timestamp),
+            tag,
+          }
+        : null,
+      deliveries: deliveries.flatMap((delivery) => {
+        const deliveryId = inspectionNumber(delivery.id)
+        return deliveryId === null
+          ? []
+          : [{
+              id: deliveryId,
+              status: inspectionString(delivery.status),
+              details: inspectionString(delivery.details),
+              output: inspectionString(delivery.output),
+              timestamp: inspectionNumber(delivery.timestamp),
+            }]
+      }),
+    }
   }
 
   private async sendViaApi(

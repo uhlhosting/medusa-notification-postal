@@ -798,7 +798,7 @@ Every `/admin` route requires an authenticated Medusa admin user (session, beare
 | `GET /admin/postal/notifications` | `limit` (1–100, default 20), `offset`, `status` (`pending`, `success`, `failure`), `q` (matches `template` or `external_id`) | `{ notifications, count, limit, offset }`, newest first |
 | `GET /admin/postal/webhooks` | `limit` (1–100, default 25), `offset`, `status`, `event_type`, `q` (matches `message_id`) | `{ events, count, limit, offset }`, newest first |
 | `GET /admin/postal/webhook-url` | | `{ webhook: { path, callback_url } }`; `404` without `POSTAL_WEBHOOK_TOKEN` |
-| `GET /admin/postal/messages/:id` | numeric Postal message id | `{ message: { id, status, details, deliveries } }`; `400` for a non-numeric id, `404` for an unknown one |
+| `GET /admin/postal/messages/:id` | numeric Postal message id | `{ message: { id, status, details, deliveries } }` (allowlisted fields); `400` for a non-numeric id, `404` for an id this plugin did not send or an unknown one |
 
 `/admin/postal/notifications` lists only notifications sent by the `postal` provider and selects `id`, `channel`, `template`, `status`, `external_id`, `provider_id` and `created_at`: never recipients, template data or provider payloads. `/admin/postal/webhooks` selects only `id`, `event_type`, `status`, `message_id`, `occurred_at` and `created_at`. Both reject any other query parameter, including `fields` and `order`.
 
