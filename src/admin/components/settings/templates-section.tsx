@@ -59,11 +59,12 @@ export const TEMPLATE_COLUMN_MAX = 240
 /**
  * The class of the section's `Container`. `@medusajs/ui` gives a cell no
  * class of its column, so the audience is named by its place, the second
- * column. One literal string: the host's Tailwind finds it by scanning the
- * built plugin.
+ * column. The rule before it is that of `TABLE_CONTAINER_CLASS`, which hides
+ * the filter bar while it is empty. One literal string: the host's Tailwind
+ * finds it by scanning the built plugin.
  */
 export const TEMPLATES_CONTAINER_CLASS =
-  "divide-y p-0 xl:max-2xl:[&_tr>:nth-child(2)]:hidden"
+  "divide-y p-0 [&_.border-t:has(>div:only-child:empty)]:hidden xl:max-2xl:[&_tr>:nth-child(2)]:hidden"
 
 const columnHelper = createDataTableColumnHelper<PostalTemplateReferenceRow>()
 const filterHelper = createDataTableFilterHelper<PostalTemplateReferenceRow>()

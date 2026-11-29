@@ -42,6 +42,7 @@ test("the templates table fits the main column of the page", () => {
   assert.deepEqual(container?.split(" "), [
     "divide-y",
     "p-0",
+    "[&_.border-t:has(>div:only-child:empty)]:hidden",
     "xl:max-2xl:[&_tr>:nth-child(2)]:hidden",
   ])
   assert.match(section, /<Container className=\{TEMPLATES_CONTAINER_CLASS\}>/)
