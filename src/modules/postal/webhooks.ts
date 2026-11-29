@@ -48,22 +48,6 @@ type PostalWebhookEventService = Pick<
 
 export const POSTAL_WEBHOOK_TAG_PREFIX = "uhlhosting.medusa-notification-postal:"
 
-const isPostgresUniqueViolation = (error: unknown): boolean => {
-  const visited = new Set<unknown>()
-  let current = error
-
-  while (current && typeof current === "object" && !visited.has(current)) {
-    visited.add(current)
-    const record = current as Record<string, unknown>
-    if (record.code === "23505" || (record.type === MedusaError.Types.INVALID_DATA && typeof record.message === "string" && /^Postal webhook events with replay_key: [a-f0-9]{64}, already exists\.$/.test(record.message))) {
-      return true
-    }
-    current = record.cause || record.driverException || record.parent
-  }
-
-  return false
-}
-
 const sanitizeString = (value: unknown) =>
   typeof value === "string" ? value.trim() : ""
 
@@ -533,14 +517,14 @@ export const recordPreparedPostalWebhookEvent = async (
     })
     return toRecordedEvent(created)
   } catch (error: unknown) {
-    if (isPostgresUniqueViolation(error)) {
-      // A replay keeps the original row's id: bus consumers deduplicate by it.
-      const [existing] = await service.listPostalWebhookEvents(
-        { replay_key: event.replay_key },
-        { take: 1 }
-      )
-      if (existing) return toRecordedEvent(existing, true)
-    }
+    // Medusa's dbErrorMapper strips the pg code, so a replay is confirmed by
+    // re-reading the replay key rather than by parsing the error. A replay
+    // keeps the original row's id: bus consumers deduplicate by it.
+    const [existing] =
+      (await service
+        .listPostalWebhookEvents({ replay_key: event.replay_key }, { take: 1 })
+        .catch(() => null)) ?? []
+    if (existing) return toRecordedEvent(existing, true)
     throw error
   }
 }

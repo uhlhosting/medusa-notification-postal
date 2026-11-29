@@ -491,6 +491,7 @@ test("normalizePostalWebhookPayload falls back to the generic webhook label for 
 
 type FakeWebhookServiceOpts = {
   throwOnCreate?: boolean
+  replayError?: () => Error
 }
 
 const createFakeWebhookService = (opts: FakeWebhookServiceOpts = {}): any => {
@@ -512,6 +513,7 @@ const createFakeWebhookService = (opts: FakeWebhookServiceOpts = {}): any => {
       if (opts.throwOnCreate) throw new Error("database unavailable")
       const isDuplicate = rows.some((r) => r.replay_key === data.replay_key)
       if (isDuplicate) {
+        if (opts.replayError) throw opts.replayError()
         const err = new Error("duplicate key value violates unique constraint") as any
         err.code = "23505"
         throw err
@@ -624,6 +626,20 @@ test("recordPostalWebhookEvent ignores unrecognized lifecycle events", async () 
 
   assert.equal(event, null)
   assert.equal(service.created.length, 0)
+})
+
+test("recordPostalWebhookEvent confirms a replay by re-reading its key, whatever the error says", async () => {
+  // Medusa's dbErrorMapper drops the pg code; the wording may change too.
+  const service = createFakeWebhookService({
+    replayError: () =>
+      new MedusaError(MedusaError.Types.INVALID_DATA, "Postal webhook event conflict"),
+  })
+  const payload = { event: "message.sent", status: "sent", tag: "uhlhosting.medusa-notification-postal:postal-test" }
+  const first = await recordPostalWebhookEvent(service, payload)
+  const replay = await recordPostalWebhookEvent(service, payload)
+  assert.equal(service.created.length, 1)
+  assert.equal(replay?.id, first?.id)
+  assert.equal(replay?.duplicate, true)
 })
 
 test("recordPostalWebhookEvent throws when persistence fails", async () => {
