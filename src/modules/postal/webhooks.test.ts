@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { MedusaError } from "@medusajs/framework/utils"
 import {
   isPostalWebhookFromPlugin,
   normalizePostalWebhookPayload,
@@ -112,6 +113,60 @@ test("normalizePostalWebhookPayload handles missing values safely", () => {
   assert.equal(event.status, "unknown")
   assert.equal(event.message_id, null)
   assert.equal(event.occurred_at, null)
+})
+
+test("normalizePostalWebhookPayload bounds UUID-less replay canonicalization", () => {
+  let overDepth: unknown = "leaf"
+  for (let depth = 0; depth < 64; depth++) overDepth = [overDepth]
+
+  const overProperties = Object.fromEntries(
+    Array.from({ length: 6_000 }, (_, index) => [`property_${index}`, null])
+  )
+  const bodies: Array<Record<string, unknown>> = [
+    { nested: overDepth },
+    { values: Array.from({ length: 20_000 }, () => null) },
+    overProperties,
+  ]
+
+  for (const body of bodies) {
+    assert.throws(
+      () => normalizePostalWebhookPayload(body),
+      (error: unknown) =>
+        error instanceof MedusaError &&
+        error.type === MedusaError.Types.INVALID_DATA &&
+        error.message === "Postal webhook payload exceeds replay complexity limits"
+    )
+  }
+})
+
+test("normalizePostalWebhookPayload preserves canonical replay identity", () => {
+  const first = normalizePostalWebhookPayload({
+    event: "MessageSent",
+    details: { z: [1, { b: true, a: null }], a: "accepted" },
+  })
+  const reordered = normalizePostalWebhookPayload({
+    details: { a: "accepted", z: [1, { a: null, b: true }] },
+    event: "MessageSent",
+  })
+  const changed = normalizePostalWebhookPayload({
+    event: "MessageSent",
+    details: { z: [1, { b: false, a: null }], a: "accepted" },
+  })
+  const firstUuid = normalizePostalWebhookPayload({
+    uuid: "9d1f4c1e-0000-4000-8000-000000000001",
+    event: "MessageSent",
+    payload: { status: "Sent" },
+  })
+  const retriedUuid = normalizePostalWebhookPayload({
+    uuid: "9d1f4c1e-0000-4000-8000-000000000001",
+    event: "MessageSent",
+    payload: { status: "Sent", details: "retry included more data" },
+  })
+
+  assert.match(first.replay_key ?? "", /^[a-f0-9]{64}$/)
+  assert.equal(reordered.replay_key, first.replay_key)
+  assert.notEqual(changed.replay_key, first.replay_key)
+  assert.equal(retriedUuid.replay_key, firstUuid.replay_key)
 })
 
 test("normalizePostalWebhookPayload handles explicit loaded and dns error event labels", () => {
