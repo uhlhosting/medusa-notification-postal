@@ -84,6 +84,49 @@
       "groupSlug": "medusa-2-23-compatibility",
       "automerge": false,
       "platformAutomerge": false
+    },
+    {
+      "description": "Development tooling, non-major, grouped weekly. GitHub Dependabot is off: GitHub is a read-only mirror, and these updates need a GitLab merge request pipeline. Peers, the packages that mirror the Medusa dashboard (React, Router, React Query, i18n, forms, zod), TypeScript and @types/node move by hand with Medusa.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchDepTypes": [
+        "devDependencies"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "matchPackageNames": [
+        "!@medusajs/**",
+        "!react",
+        "!react-dom",
+        "!@types/react",
+        "!@types/react-dom",
+        "!react-router-dom",
+        "!react-i18next",
+        "!i18next",
+        "!@tanstack/react-query",
+        "!react-hook-form",
+        "!@hookform/resolvers",
+        "!zod",
+        "!typescript",
+        "!@types/node"
+      ],
+      "enabled": true,
+      "minimumReleaseAge": "25 hours",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "schedule": [
+        "before 6am on monday"
+      ],
+      "groupName": "development dependencies (non-major)",
+      "groupSlug": "dev-dependencies-non-major",
+      "semanticCommitScope": "deps-dev",
+      "automerge": false,
+      "platformAutomerge": false
     }
   ]
 }

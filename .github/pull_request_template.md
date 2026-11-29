@@ -1,3 +1,5 @@
+> **This GitHub repository is a read-only mirror.** Changes are made through merge requests on the canonical GitLab project and reach GitHub through the mirror. Pull requests opened here are closed automatically.
+
 ## Description
 
 Provide a clear description of the changes introduced by this pull request, the motivation behind them, and how they solve the problem.

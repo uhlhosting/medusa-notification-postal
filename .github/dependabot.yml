@@ -1,43 +1,13 @@
+# GitHub is a read-only mirror of the canonical GitLab project (AGENTS.md,
+# Publish rule 8). Dependency update pull requests come from Renovate on
+# GitLab (renovate.json), where a merge request pipeline validates them; a
+# pull request merged here would diverge from GitLab. Version updates are
+# therefore off (open-pull-requests-limit: 0). Dependabot alerts stay on, and
+# security-update pull requests are turned off in the repository settings.
 version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
-    groups:
-      # Every @medusajs/* devDependency and peer is pinned to one release set
-      # (including @medusajs/ui, which Medusa versions alongside it). Updating
-      # one package at a time leaves a mixed-version tree, so they move in a
-      # single pull request.
-      medusajs:
-        patterns:
-          - "@medusajs/*"
-    ignore:
-      # The admin extension is bundled into @medusajs/dashboard and shares its
-      # React, Router and i18n instances at runtime, so these are declared as
-      # peerDependencies and the devDependency must mirror whatever the
-      # dashboard resolves. @medusajs/dashboard@2.23.0 depends on
-      # react ^19.3.1, react-router-dom 7.18.5 and react-i18next 18.0.1, so a
-      # major bump here would typecheck the plugin against an API that is not
-      # the one the dashboard actually loads. Raise these only when Medusa
-      # itself does.
-      - dependency-name: "react"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "react-dom"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@types/react"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "react-router-dom"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "react-i18next"
-        update-types: ["version-update:semver-major"]
-      # The admin extension calls addResourceBundle on i18next's default
-      # singleton, i.e. the instance the dashboard created (i18next 27.1.1).
-      - dependency-name: "i18next"
-        update-types: ["version-update:semver-major"]
-
-      # @types/node must track the *minimum* supported runtime (engines: node
-      # >=22.22.0, Medusa's floor), not the newest release, otherwise the build typechecks against
-      # APIs that do not exist on the oldest Node this plugin supports.
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
+    open-pull-requests-limit: 0
