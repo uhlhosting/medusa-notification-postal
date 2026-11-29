@@ -458,6 +458,10 @@ export const normalizePostalWebhookPayload = (
 export const POSTAL_ENGAGEMENT_STATUSES: ReadonlySet<PostalWebhookStatus> =
   new Set<PostalWebhookStatus>(["clicked", "loaded"])
 
+const isPostalEngagementEvent = (event: PreparedPostalWebhook["event"]) =>
+  POSTAL_ENGAGEMENT_STATUSES.has(event.status) ||
+  POSTAL_ENGAGEMENT_STATUSES.has(normalizeStatus(event.event_type))
+
 export type RecordPostalWebhookEventOptions = {
   /**
    * Skip `MessageLinkClicked` and `MessageLoaded` callbacks: they are neither
@@ -516,7 +520,7 @@ export const recordPreparedPostalWebhookEvent = async (
   }
 
   if (event.status === "unknown") return null
-  if (options.ignoreEngagement && POSTAL_ENGAGEMENT_STATUSES.has(event.status)) return null
+  if (options.ignoreEngagement && isPostalEngagementEvent(event)) return null
 
   try {
     const created = await service.createPostalWebhookEvents({

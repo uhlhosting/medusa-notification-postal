@@ -59,3 +59,15 @@ test("recordPostalWebhookEventStep records engagement callbacks when the option 
   assert.equal(result?.id, "pstlwh_1")
   assert.equal(created.length, 1)
 })
+
+test("recordPostalWebhookEventStep drops engagement callbacks that claim a delivery status", async () => {
+  const { container, created } = makeWebhookContainer(true)
+
+  const { output: result } = await recordPostalWebhookEventStepHandler(
+    preparePostalWebhook({ ...engagementPayload, status: "Sent" }),
+    { container }
+  )
+
+  assert.equal(result, null)
+  assert.equal(created.length, 0)
+})
