@@ -79,7 +79,7 @@ The provider options above are typically wired from environment variables. The p
 | `POSTAL_SANDBOX` | no | `true` redirects every recipient to `POSTAL_TEST_TO` (see [Sandbox mode](#sandbox-mode)). Off unless set. |
 | `MEDUSA_BACKEND_URL` | no | Origin for the absolute webhook callback URL shown in the admin (`VITE_BACKEND_URL` is the fallback). Request `Origin`/`Host`/`X-Forwarded-*` headers are never used for it. |
 
-No other variables are read. The template registry, the webhook tag prefix (`uhlhosting.medusa-notification-postal:`), the webhook events table (`postal_webhook_events`), the provider identifier (`notification-postal`) and the module name (`postalPlugin`) are fixed in code and cannot be overridden from the environment.
+Apart from the dedicated `DASHBOARD_POSTAL_ACTIVITY_*` variables of the capability-only `GET /dashboard/postal/activity` route (see [docs/dashboard-postal-activity.md](docs/dashboard-postal-activity.md)), no other variables are read. The template registry, the webhook tag prefix (`uhlhosting.medusa-notification-postal:`), the webhook events table (`postal_webhook_events`), the provider identifier (`notification-postal`) and the module name (`postalPlugin`) are fixed in code and cannot be overridden from the environment.
 
 Keep the secret variables out of logs and client-visible surfaces; the admin settings endpoint never returns them.
 
@@ -732,6 +732,8 @@ POST /postal/webhooks/<postal-webhook-token>
 ```
 
 The exact tokenized URL (with a copy button) is shown on the Postal admin activity page once `POSTAL_WEBHOOK_TOKEN` is set. The absolute callback URL is built only from a configured backend origin (`MEDUSA_BACKEND_URL`, then `VITE_BACKEND_URL`) — request headers are never trusted for it, and when no origin is configured only the callback path is shown. The settings screen intentionally only shows the callback path so the secret stays out of the configuration surface.
+
+Postal 3.3.7 and later refuse to send webhooks to private, loopback, link-local and other reserved addresses (RFC 1918, 100.64/10, 127/8, 169.254/16, ::1, fc00::/7, fe80::/10, ...) unless the destination host or IP/CIDR range is listed in Postal's `postal.allowed_request_destinations` (env `POSTAL_ALLOWED_REQUEST_DESTINATIONS`). If your Medusa callback URL resolves to an internal address, for example a cluster-internal service, add it there; otherwise Postal never reaches Medusa and nothing is logged on the Medusa side.
 
 It accepts the Postal message status events documented by Postal:
 
