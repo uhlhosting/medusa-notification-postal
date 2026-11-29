@@ -16,7 +16,7 @@ const makeContainer = (pluginOptions: Record<string, unknown> | null) => {
       }
       if (key === "postalPlugin") {
         if (pluginOptions === null) {
-          throw new Error("postalPlugin is not registered")
+          return undefined
         }
         return { getPluginOptions: () => resolvePostalPluginOptions(pluginOptions) }
       }

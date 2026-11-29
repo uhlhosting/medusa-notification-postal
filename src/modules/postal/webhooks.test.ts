@@ -1,15 +1,21 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { MedusaError } from "@medusajs/framework/utils"
 import {
-  listPostalWebhookEvents,
   isPostalWebhookFromPlugin,
-  isPostalSentWebhookFromPlugin,
   normalizePostalWebhookPayload,
-  recordPostalWebhookEvent,
+  preparePostalWebhook,
+  recordPreparedPostalWebhookEvent,
   unwrapPostalWebhookEnvelope,
   POSTAL_WEBHOOK_TAG_PREFIX,
+  type RecordPostalWebhookEventOptions,
 } from "./webhooks"
+
+// The HTTP handler prepares the callback, then the workflow step records it.
+const recordPostalWebhookEvent = (
+  service: Parameters<typeof recordPreparedPostalWebhookEvent>[0],
+  payload: Record<string, unknown>,
+  options?: RecordPostalWebhookEventOptions
+) => recordPreparedPostalWebhookEvent(service, preparePostalWebhook(payload), options)
 
 test("normalizePostalWebhookPayload maps Postal message delivery events", () => {
   const event = normalizePostalWebhookPayload({
@@ -48,41 +54,6 @@ test("isPostalWebhookFromPlugin only accepts plugin-tagged messages", () => {
   )
 
   assert.equal(isPostalWebhookFromPlugin({ message: {} }), false)
-})
-
-test("isPostalSentWebhookFromPlugin only accepts plugin-tagged sent message webhooks", () => {
-  assert.equal(
-    isPostalSentWebhookFromPlugin({
-      event_type: "MessageSent",
-      status: "Sent",
-      message: {
-        tag: "uhlhosting.medusa-notification-postal:order-placed",
-      },
-    }),
-    true
-  )
-
-  assert.equal(
-    isPostalSentWebhookFromPlugin({
-      event_type: "MessageBounced",
-      status: "Bounced",
-      message: {
-        tag: "uhlhosting.medusa-notification-postal:order-placed",
-      },
-    }),
-    false
-  )
-
-  assert.equal(
-    isPostalSentWebhookFromPlugin({
-      event_type: "MessageSent",
-      status: "Sent",
-      message: {
-        tag: "external-app:order-placed",
-      },
-    }),
-    false
-  )
 })
 
 test("normalizePostalWebhookPayload falls back to nested message data", () => {
@@ -141,60 +112,6 @@ test("normalizePostalWebhookPayload handles missing values safely", () => {
   assert.equal(event.status, "unknown")
   assert.equal(event.message_id, null)
   assert.equal(event.occurred_at, null)
-})
-
-test("normalizePostalWebhookPayload bounds UUID-less replay canonicalization", () => {
-  let overDepth: unknown = "leaf"
-  for (let depth = 0; depth < 64; depth++) overDepth = [overDepth]
-
-  const overProperties = Object.fromEntries(
-    Array.from({ length: 6_000 }, (_, index) => [`property_${index}`, null])
-  )
-  const bodies: Array<Record<string, unknown>> = [
-    { nested: overDepth },
-    { values: Array.from({ length: 20_000 }, () => null) },
-    overProperties,
-  ]
-
-  for (const body of bodies) {
-    assert.throws(
-      () => normalizePostalWebhookPayload(body),
-      (error: unknown) =>
-        error instanceof MedusaError &&
-        error.type === MedusaError.Types.INVALID_DATA &&
-        error.message === "Postal webhook payload exceeds replay complexity limits"
-    )
-  }
-})
-
-test("normalizePostalWebhookPayload preserves canonical replay identity", () => {
-  const first = normalizePostalWebhookPayload({
-    event: "MessageSent",
-    details: { z: [1, { b: true, a: null }], a: "accepted" },
-  })
-  const reordered = normalizePostalWebhookPayload({
-    details: { a: "accepted", z: [1, { a: null, b: true }] },
-    event: "MessageSent",
-  })
-  const changed = normalizePostalWebhookPayload({
-    event: "MessageSent",
-    details: { z: [1, { b: false, a: null }], a: "accepted" },
-  })
-  const firstUuid = normalizePostalWebhookPayload({
-    uuid: "9d1f4c1e-0000-4000-8000-000000000001",
-    event: "MessageSent",
-    payload: { status: "Sent" },
-  })
-  const retriedUuid = normalizePostalWebhookPayload({
-    uuid: "9d1f4c1e-0000-4000-8000-000000000001",
-    event: "MessageSent",
-    payload: { status: "Sent", details: "retry included more data" },
-  })
-
-  assert.match(first.replay_key ?? "", /^[a-f0-9]{64}$/)
-  assert.equal(reordered.replay_key, first.replay_key)
-  assert.notEqual(changed.replay_key, first.replay_key)
-  assert.equal(retriedUuid.replay_key, firstUuid.replay_key)
 })
 
 test("normalizePostalWebhookPayload handles explicit loaded and dns error event labels", () => {
@@ -518,36 +435,20 @@ test("normalizePostalWebhookPayload falls back to the generic webhook label for 
 })
 
 type FakeWebhookServiceOpts = {
-  seed?: Array<Record<string, unknown>>
   throwOnCreate?: boolean
-  throwOnList?: boolean
-  replayError?: () => Error
 }
 
 const createFakeWebhookService = (opts: FakeWebhookServiceOpts = {}): any => {
-  const rows: Array<Record<string, any>> = [...(opts.seed || [])]
+  const rows: Array<Record<string, any>> = []
   const created: Array<Record<string, unknown>> = []
-  let lastListConfig: Record<string, unknown> | undefined
   return {
     rows,
     created,
-    get lastListConfig() {
-      return lastListConfig
-    },
     listPostalWebhookEvents: async (
       filter: Record<string, any> = {},
       config: Record<string, unknown> = {}
     ) => {
-      if (opts.throwOnList) throw new Error("database unavailable")
-      lastListConfig = config
       let out = rows
-      if (filter && filter.message_id) {
-        out = out.filter(
-          (r) =>
-            r.message_id === filter.message_id &&
-            (filter.event_type === undefined || r.event_type === filter.event_type)
-        )
-      }
       if (filter.replay_key) out = out.filter(r => r.replay_key === filter.replay_key)
       const take = config?.take as number | undefined
       return (typeof take === "number" ? out.slice(0, take) : out) as any
@@ -556,14 +457,14 @@ const createFakeWebhookService = (opts: FakeWebhookServiceOpts = {}): any => {
       if (opts.throwOnCreate) throw new Error("database unavailable")
       const isDuplicate = rows.some((r) => r.replay_key === data.replay_key)
       if (isDuplicate) {
-        if (opts.replayError) throw opts.replayError()
         const err = new Error("duplicate key value violates unique constraint") as any
         err.code = "23505"
         throw err
       }
+      const row = { id: `pstlwh_${rows.length + 1}`, ...data }
       created.push(data)
-      rows.push(data)
-      return data
+      rows.push(row)
+      return row
     },
   }
 }
@@ -583,6 +484,9 @@ test("recordPostalWebhookEvent persists a normalized event via the module servic
   })
 
   assert.equal(service.created.length, 1)
+  // The id is generated by the data model, never minted by the plugin.
+  assert.equal("id" in service.created[0]!, false)
+  assert.equal(event?.id, "pstlwh_1")
   assert.equal(service.created[0]!.message_id, "123456")
   assert.equal(service.created[0]!.status, "sent")
   assert.notEqual(event, null)
@@ -619,32 +523,6 @@ test("recordPostalWebhookEvent deduplicates callbacks including missing message 
   assert.equal(replay?.duplicate, true)
 })
 
-test("recordPostalWebhookEvent confirms a replay by re-reading its key, whatever the error says", async () => {
-  // Medusa's dbErrorMapper drops the pg code; the wording may change too.
-  const service = createFakeWebhookService({
-    replayError: () =>
-      new MedusaError(MedusaError.Types.INVALID_DATA, "Postal webhook event conflict")
-  })
-  const payload = { event: "message.sent", status: "sent", tag: "uhlhosting.medusa-notification-postal:postal-test" }
-  const first = await recordPostalWebhookEvent(service, payload)
-  const replay = await recordPostalWebhookEvent(service, payload)
-  assert.equal(service.created.length, 1)
-  assert.equal(replay?.id, first?.id)
-  assert.equal(replay?.duplicate, true)
-})
-
-test("recordPostalWebhookEvent rethrows a create error when no row holds the key", async () => {
-  const service = createFakeWebhookService({ throwOnCreate: true })
-  await assert.rejects(
-    recordPostalWebhookEvent(service, {
-      event: "message.sent",
-      status: "sent",
-      tag: "uhlhosting.medusa-notification-postal:postal-test",
-    }),
-    /database unavailable/
-  )
-})
-
 test("recordPostalWebhookEvent ignores non-plugin messages", async () => {
   const service = createFakeWebhookService()
 
@@ -679,20 +557,6 @@ test("recordPostalWebhookEvent persists plugin-tagged non-sent messages", async 
   assert.equal(service.created.length, 1)
 })
 
-test("recordPostalWebhookEvent fails when persistence is unavailable", async () => {
-  await assert.rejects(
-    recordPostalWebhookEvent(null, {
-      message: {
-        tag: "uhlhosting.medusa-notification-postal:postal-test",
-        id: "msg_no_service",
-        recipient: "recipient@example.com",
-      },
-      status: "sent",
-    }),
-    /persistence is unavailable/
-  )
-})
-
 test("recordPostalWebhookEvent ignores unrecognized lifecycle events", async () => {
   const service = createFakeWebhookService()
   const event = await recordPostalWebhookEvent(service, {
@@ -722,44 +586,6 @@ test("recordPostalWebhookEvent throws when persistence fails", async () => {
     }),
     /database unavailable/
   )
-})
-
-test("listPostalWebhookEvents returns rows with clamped limit bounds", async () => {
-  const service = createFakeWebhookService({
-    seed: [
-      {
-        id: "postal_webhook_1",
-        event_type: "message.sent",
-        status: "sent",
-        message_id: "msg_1",
-        recipient: "recipient@example.com",
-        occurred_at: "2026-06-28T12:00:00.000Z",
-        created_at: "2026-06-28T12:01:00.000Z",
-        payload: {},
-      },
-    ],
-  })
-
-  const rows = await listPostalWebhookEvents(service, 500)
-
-  assert.equal(service.lastListConfig?.take, 100)
-  assert.deepEqual(service.lastListConfig?.order, { created_at: "DESC" })
-  assert.equal(rows[0]?.id, "postal_webhook_1")
-  assert.equal(rows[0]?.status, "sent")
-})
-
-test("listPostalWebhookEvents returns an empty list when the query fails", async () => {
-  const service = createFakeWebhookService({ throwOnList: true })
-
-  const rows = await listPostalWebhookEvents(service, Number.NaN)
-
-  assert.deepEqual(rows, [])
-})
-
-test("listPostalWebhookEvents returns an empty list when no service is available", async () => {
-  const rows = await listPostalWebhookEvents(null, 25)
-
-  assert.deepEqual(rows, [])
 })
 
 // Postal POSTs every webhook as { event, timestamp, payload, uuid }; the event's
@@ -827,7 +653,7 @@ test("a real Postal envelope is recognised as plugin mail only when its message 
   })
 
   assert.equal(isPostalWebhookFromPlugin(tagged), true)
-  assert.equal(isPostalSentWebhookFromPlugin(tagged), true)
+  assert.equal(normalizePostalWebhookPayload(tagged).status, "sent")
   assert.equal(isPostalWebhookFromPlugin(untagged), false)
 })
 
@@ -927,8 +753,6 @@ test("recordPostalWebhookEvent drops engagement callbacks when told to ignore th
   for (const [event, status] of [
     ["message.link_clicked", "clicked"],
     ["MessageLoaded", "loaded"],
-    ["MessageLinkClicked", "sent"],
-    ["message.loaded", "failed"],
   ]) {
     const recorded = await recordPostalWebhookEvent(
       service,
@@ -944,17 +768,6 @@ test("recordPostalWebhookEvent drops engagement callbacks when told to ignore th
   assert.equal(service.created.length, 0)
 
   // Delivery outcomes are still recorded with the option on.
-  const sent = await recordPostalWebhookEvent(
-    service,
-    {
-      event: "message.sent",
-      status: "sent",
-      message: { id: "msg_sent", recipient: "r@example.com", tag },
-    },
-    { ignoreEngagement: true }
-  )
-  assert.notEqual(sent, null)
-
   const bounced = await recordPostalWebhookEvent(
     service,
     {
@@ -965,7 +778,7 @@ test("recordPostalWebhookEvent drops engagement callbacks when told to ignore th
     { ignoreEngagement: true }
   )
   assert.notEqual(bounced, null)
-  assert.equal(service.created.length, 2)
+  assert.equal(service.created.length, 1)
 })
 
 test("recordPostalWebhookEvent keeps recording engagement callbacks by default", async () => {

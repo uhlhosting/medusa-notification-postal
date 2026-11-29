@@ -1,127 +1,72 @@
 import { asValue } from "@medusajs/framework/awilix"
-import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
-import { LoaderOptions } from "@medusajs/framework/types"
+import type {
+  Logger,
+  LoaderOptions,
+  ModulesSdkTypes,
+} from "@medusajs/framework/types"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { POSTAL_SETTINGS_ID } from "../constants"
-import { isSafePostalBaseUrl } from "../base-url"
-import type { PostalSettingService as SettingsService } from "../settings"
-import PostalPluginModuleService from "../service"
+import type {
+  PostalBootSettings,
+  PostalBootSettingsState,
+  PostalSettingRow,
+} from "../types"
 
-// Capture non-secret settings once per boot in the module-local container.
-// Provider options remain the immutable operator-approved transport destination.
-// No global environment mutation or premature restart acknowledgment occurs.
-// A module loader is handed the module's LOCAL container, not the application
-// one, and the module service is registered in the outer container only AFTER
-// every loader has run (see @medusajs/modules-sdk load-internal: runLoaders is
-// called before `container.register({ [keyName]: asValue(moduleService) })`).
-// So `container.resolve(POSTAL_PLUGIN_MODULE)` inside a loader can never
-// succeed — it threw on every boot, and because the whole body is wrapped in a
-// try/catch the failure surfaced only as a warning with no cause attached.
-//
-// The service is therefore constructed the same way Medusa constructs it, from
-// the local cradle. This is the documented shape: `new moduleService(
-// localContainer.cradle, resolution.options, resolution.moduleDeclaration)`.
-export type SettingsServiceFactory = (
-  cradle: Record<string, unknown>,
-  options: unknown,
-  moduleDeclaration: unknown
-) => SettingsService
+// Registration name of the data service Medusa generates for the
+// `postal_setting` model inside this module's local container.
+export const POSTAL_SETTING_DATA_SERVICE = "postalSettingService"
 
-const defaultServiceFactory: SettingsServiceFactory = (
-  cradle,
-  options,
-  moduleDeclaration
-) =>
-  new PostalPluginModuleService(
-    cradle as never,
-    options as never,
-    moduleDeclaration as never
-  ) as unknown as SettingsService
+type PostalSettingDataService = Pick<
+  ModulesSdkTypes.IMedusaInternalService<PostalSettingRow>,
+  "list"
+>
 
-// The factory is a parameter with a default so the boot behaviour is testable
-// without a module mocker — Medusa calls this with two arguments and gets the
-// real service.
-const syncPostalSettingsLoader = async (
-  { container, options }: LoaderOptions,
-  moduleDeclaration?: unknown,
-  createService: SettingsServiceFactory = defaultServiceFactory
-) => {
-  const logger = (() => {
-    try {
-      return container.resolve(ContainerRegistrationKeys.LOGGER) as {
-        warn: (...args: unknown[]) => void
-      }
-    } catch {
-      return { warn: console.warn.bind(console) }
-    }
-  })()
+/**
+ * Captures the non-secret settings once per boot as a frozen snapshot in the
+ * module-local container, where the module service reads it. The provider
+ * applies the snapshot and acknowledges the pending restart for exactly this
+ * revision. Nothing is written here and the environment is never touched.
+ *
+ * A module loader is handed the module's LOCAL container, and the module
+ * service is registered in the outer container only after every loader has
+ * run, so the module key cannot be resolved here. The generated data service
+ * for the model is registered in the local container before custom loaders run
+ * and is used instead.
+ *
+ * Errors are caught and logged with their cause: an uncaught loader error makes
+ * Medusa register the module as undefined, taking every Postal route down.
+ * Persisted provider configuration is blocked instead.
+ */
+const syncPostalSettingsLoader = async ({ container }: LoaderOptions) => {
+  const logger = container.resolve<Logger>(ContainerRegistrationKeys.LOGGER)
+  let snapshot: PostalBootSettingsState
 
   try {
-    const service = createService(
-      (container as unknown as { cradle: Record<string, unknown> }).cradle,
-      options,
-      moduleDeclaration
+    const dataService = container.resolve<PostalSettingDataService>(
+      POSTAL_SETTING_DATA_SERVICE
     )
+    const [row] = await dataService.list({ id: POSTAL_SETTINGS_ID }, { take: 1 })
 
-    const records = await service.listPostalSettings(
-      { id: POSTAL_SETTINGS_ID },
-      { take: 1 }
+    snapshot = row
+      ? Object.freeze<PostalBootSettings>({
+          id: row.id,
+          auth_type: row.auth_type,
+          from_address: row.from_address,
+          base_url: row.base_url,
+          test_to: row.test_to,
+          revision: row.revision,
+        })
+      : null
+  } catch (error) {
+    snapshot = Object.freeze({ unavailable: true as const })
+    logger.warn(
+      `[postal] Settings unavailable during boot; persisted provider configuration is blocked: ${
+        error instanceof Error ? error.message : String(error)
+      }`
     )
-    let record = service.readBootSettings ? await service.readBootSettings() : records?.[0]
-
-    if (record?.base_url && !isSafePostalBaseUrl(record.base_url)) {
-      await service.updatePostalSettings({
-        id: record.id,
-        base_url: "",
-      })
-      const refreshedRecords = await service.listPostalSettings(
-        { id: POSTAL_SETTINGS_ID },
-        { take: 1 }
-      )
-      record = service.readBootSettings
-        ? await service.readBootSettings()
-        : refreshedRecords?.[0]
-      if (record?.base_url && !isSafePostalBaseUrl(record.base_url)) {
-        throw new MedusaError(
-          MedusaError.Types.UNEXPECTED_STATE,
-          "Unsafe persisted Postal base URL could not be removed"
-        )
-      }
-      logger.warn("[postal] Removed an unsafe persisted base URL during boot.")
-    }
-
-    if (record) {
-      container.register({ postalBootSettings: asValue(Object.freeze({ ...record })) })
-      return
-    }
-    container.register({ postalBootSettings: asValue(null) })
-
-    // No persisted row yet — seed one from any env-provided non-secret values so
-    // the admin surface shows the effective configuration.
-    const environmentBaseUrl = (process.env.POSTAL_BASE_URL || "").trim()
-    const seed = {
-      auth_type: process.env.POSTAL_AUTH_TYPE || "smtp-api",
-      from_address: process.env.POSTAL_FROM || "",
-      base_url: environmentBaseUrl && isSafePostalBaseUrl(environmentBaseUrl)
-        ? environmentBaseUrl
-        : "",
-      test_to: process.env.POSTAL_TEST_TO || "",
-    }
-
-    if (environmentBaseUrl && !seed.base_url) {
-      logger.warn("[postal] Ignored an unsafe POSTAL_BASE_URL while seeding settings.")
-    }
-
-    if (seed.from_address || seed.base_url || seed.test_to) {
-      await service.createPostalSettings({
-        id: POSTAL_SETTINGS_ID,
-        ...seed,
-        pending_restart: false,
-      })
-    }
-  } catch {
-    container.register({ postalBootSettings: asValue({ unavailable: true }) })
-    logger.warn("[postal] Settings unavailable during boot; persisted provider configuration is blocked.")
   }
+
+  container.register({ postalBootSettings: asValue(snapshot) })
 }
 
 export default syncPostalSettingsLoader

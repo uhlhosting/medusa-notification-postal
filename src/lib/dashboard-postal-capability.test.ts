@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto"
 import { createRequire } from "node:module"
 import { once } from "node:events"
+import { MedusaError } from "@medusajs/framework/utils"
 import {
   authenticateDashboardPostalActivity,
   consumePostalActivityCapability,
@@ -115,6 +116,13 @@ test("fails closed for malformed input, keys, headers, missing configuration and
     await assert.rejects(consumePostalActivityCapability(token(claims()), ledger(), { ...env, DASHBOARD_POSTAL_ACTIVITY_BACKEND_ORIGIN: origin }, 1000))
   }
   await assert.rejects(consumePostalActivityCapability(token(claims()), { eval: async () => { throw new Error("redis unavailable") } }, env, 1000), /capability required/)
+})
+
+test("a denied capability is an authentication failure (HTTP 401), not a bad request", async () => {
+  await assert.rejects(
+    consumePostalActivityCapability("bad", ledger(), env, 1000),
+    (error: unknown) => error instanceof MedusaError && error.type === MedusaError.Types.UNAUTHORIZED
+  )
 })
 
 test("global Express guard handles mounted path and denies alternate spellings, methods and admin credentials", async () => {

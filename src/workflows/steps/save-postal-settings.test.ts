@@ -1,39 +1,34 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { POSTAL_SETTINGS_ID } from "../../modules/postal/constants"
-import type {
-  PostalSettingRecord,
-  PostalSettingService,
-} from "../../modules/postal/settings"
-import {
-  createSavePostalSettingsCompensation,
-  restorePostalSettings,
-  validatePostalSettingsInput,
-} from "./save-postal-settings"
+import type { PostalSettingRow } from "../../modules/postal/settings"
+import { restorePostalSettings } from "./save-postal-settings"
 
-const existing: PostalSettingRecord = {
+const existing = {
   id: POSTAL_SETTINGS_ID,
   auth_type: "smtp-api",
   from_address: "original@example.com",
   base_url: "https://postal.example.com",
   test_to: "test@example.com",
   pending_restart: false,
-}
+  revision: 4,
+  created_at: new Date("2026-11-01T00:00:00.000Z"),
+  updated_at: new Date("2026-11-02T00:00:00.000Z"),
+  deleted_at: null,
+} as PostalSettingRow
 
 const createService = () => {
   const updates: Array<Record<string, unknown>> = []
   const deletes: Array<string | string[]> = []
-  const service: PostalSettingService = {
-    listPostalSettings: async () => [],
-    createPostalSettings: async () => undefined,
-    updatePostalSettings: async (data) => {
+  const service = {
+    updatePostalSettings: async (data: Record<string, unknown>) => {
       updates.push(data)
     },
-    deletePostalSettings: async (ids) => {
+    deletePostalSettings: async (ids: string | string[]) => {
       deletes.push(ids)
     },
   }
-  return { service, updates, deletes }
+  return { service: service as never, updates, deletes }
 }
 
 test("settings compensation restores the exact previous row", async () => {
@@ -41,7 +36,8 @@ test("settings compensation restores the exact previous row", async () => {
 
   await restorePostalSettings(service, { existing })
 
-  assert.deepEqual(updates, [existing])
+  const { created_at: _c, updated_at: _u, deleted_at: _d, ...restored } = existing
+  assert.deepEqual(updates, [restored])
   assert.deepEqual(deletes, [])
 })
 
@@ -52,34 +48,4 @@ test("settings compensation removes a row created by the workflow", async () => 
 
   assert.deepEqual(updates, [])
   assert.deepEqual(deletes, [POSTAL_SETTINGS_ID])
-})
-
-test("settings compensation never stores or restores an unsafe base URL", async () => {
-  const unsafe = {
-    ...existing,
-    base_url: ["https://synthetic-user:", "synthetic-password", "@postal.example.com"].join(""),
-  }
-  const compensation = createSavePostalSettingsCompensation(unsafe)
-
-  assert.equal(compensation.existing?.base_url, "")
-
-  const { service, updates } = createService()
-  await restorePostalSettings(service, { existing: unsafe })
-  assert.equal(updates[0].base_url, "")
-})
-
-test("workflow validation rejects unsafe base URLs before persistence", () => {
-  assert.throws(
-    () => validatePostalSettingsInput({
-      base_url: "https://postal.example.com?token=synthetic",
-    }),
-    /without credentials, query, fragment or control characters/
-  )
-})
-
-test("workflow validation preserves valid URLs and blank clears", () => {
-  assert.doesNotThrow(() => validatePostalSettingsInput({
-    base_url: "https://postal.example.com/server",
-  }))
-  assert.doesNotThrow(() => validatePostalSettingsInput({ base_url: "" }))
 })

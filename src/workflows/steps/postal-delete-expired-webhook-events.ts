@@ -1,19 +1,11 @@
 import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
-import { resolvePostalModule } from "../../modules/postal/constants"
+import { resolveOptionalPostalModule } from "../../modules/postal/constants"
 import {
   deleteCreatedBefore,
   resolveRetentionCutoff,
   type RetentionStepInput,
   type RetentionStepResult
 } from "./retention"
-
-type PostalWebhookEventRecords = {
-  listPostalWebhookEvents(
-    filters: Record<string, unknown>,
-    config: { select: string[]; take: number; withDeleted?: boolean }
-  ): Promise<Array<{ id: string }>>
-  deletePostalWebhookEvents(ids: string[]): Promise<void>
-}
 
 /**
  * Hard-deletes published, unleased callback metadata created before the cutoff.
@@ -26,15 +18,12 @@ type PostalWebhookEventRecords = {
  */
 export const postalDeleteExpiredWebhookEventsStepHandler = async (
   input: RetentionStepInput,
-  { container }: { container: { resolve: (key: string) => unknown } }
+  { container }: { container: Parameters<typeof resolveOptionalPostalModule>[0] }
 ): Promise<StepResponse<RetentionStepResult>> => {
   const cutoff = resolveRetentionCutoff(input)
-  const service = resolvePostalModule<PostalWebhookEventRecords>(container)
+  const service = resolveOptionalPostalModule(container)
 
-  if (
-    typeof service?.listPostalWebhookEvents !== "function" ||
-    typeof service.deletePostalWebhookEvents !== "function"
-  ) {
+  if (!service) {
     return new StepResponse({ deleted: 0, cutoff: cutoff.toISOString() })
   }
 
@@ -48,9 +37,7 @@ export const postalDeleteExpiredWebhookEventsStepHandler = async (
           publication_owner: null,
           publication_expires_at: null
         },
-        // Rows Migration20260904010000 soft-deleted are hidden from a default
-        // list and would otherwise never age out.
-        { ...config, withDeleted: true }
+        config
       ),
     (ids) => service.deletePostalWebhookEvents(ids)
   )

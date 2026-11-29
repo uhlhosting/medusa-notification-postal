@@ -5,6 +5,7 @@ import assert from "node:assert/strict"
 const mockWorkflow = {
   runCount: 0,
   lastInput: null as any,
+  lastContext: null as any,
   returnDelivery: null as any
 }
 
@@ -18,10 +19,10 @@ Module.prototype.require = function (id: string) {
         run: async (args: any) => {
           mockWorkflow.runCount++
           mockWorkflow.lastInput = args.input
+          mockWorkflow.lastContext = args.context
           return {
             result: {
               delivery: mockWorkflow.returnDelivery,
-              to: args.input.to,
             }
           }
         }
@@ -41,7 +42,7 @@ try {
 }
 
 const createResponse = () => {
-  const output: { status?: number; payload?: Record<string, unknown> } = {}
+  const output: { status: number; payload?: Record<string, unknown> } = { status: 200 }
   const response = {
     status(status: number) {
       output.status = status
@@ -56,27 +57,30 @@ const createResponse = () => {
   return { output, response }
 }
 
-test("send test route calls workflow and returns success", async () => {
+test("send test route runs the workflow under a unique transaction id and returns the delivery", async () => {
   mockWorkflow.runCount = 0
   mockWorkflow.lastInput = null
-  mockWorkflow.returnDelivery = { id: 1, message: "Message sent" }
+  mockWorkflow.returnDelivery = {
+    id: "noti_1",
+    to: ["test@example.com"],
+    subject: "Test Subject",
+    delivered_at: "2026-11-13T10:00:00.000Z",
+  }
 
   const req = {
     scope: {},
     validatedBody: {
       to: "test@example.com",
-      from: "from@example.com",
       from_name: "Test From",
       reply_to: "reply@example.com",
-      template: "custom-template",
+      template: "order-placed",
       subject: "Test Subject",
       html: "<p>html</p>",
       text: "text",
       cc: "cc@example.com",
       bcc: "bcc@example.com",
       headers: { "X-Test": "test" },
-      custom_args: { "arg": "value" },
-      metadata: { "meta": "data" }
+      custom_args: { "arg": "value" }
     }
   } as any
 
@@ -86,17 +90,19 @@ test("send test route calls workflow and returns success", async () => {
 
   assert.equal(mockWorkflow.runCount, 1)
   assert.equal(output.status, 200)
-  assert.equal(output.payload?.success, true)
-  assert.ok((output.payload?.workflow_run_id as string).startsWith("postal-test-"))
+  assert.deepEqual(Object.keys(output.payload ?? {}).sort(), ["delivery", "to", "transaction_id"])
+  const runId = output.payload?.transaction_id as string
+  assert.match(runId, /^postaltest_[0-9A-Z]{26}$/)
+  // The returned id is the Medusa transaction id of the run.
+  assert.deepEqual(mockWorkflow.lastContext, { transactionId: runId })
   assert.equal(output.payload?.to, "test@example.com")
-  assert.deepEqual(output.payload?.delivery, { id: 1, message: "Message sent" })
+  assert.deepEqual(output.payload?.delivery, mockWorkflow.returnDelivery)
 
   assert.deepEqual(mockWorkflow.lastInput, {
     to: "test@example.com",
-    from: "from@example.com",
     from_name: "Test From",
     reply_to: "reply@example.com",
-    template: "custom-template",
+    template: "order-placed",
     subject: "Test Subject",
     html: "<p>html</p>",
     text: "text",
@@ -104,15 +110,19 @@ test("send test route calls workflow and returns success", async () => {
     bcc: "bcc@example.com",
     headers: { "X-Test": "test" },
     custom_args: { "arg": "value" },
-    metadata: { "meta": "data" },
-    run_id: output.payload?.workflow_run_id
+    run_id: output.payload?.transaction_id
   })
 })
 
 test("send test route uses fallback values for optional fields", async () => {
   mockWorkflow.runCount = 0
   mockWorkflow.lastInput = null
-  mockWorkflow.returnDelivery = { id: 2, message: "Message sent fallback" }
+  mockWorkflow.returnDelivery = {
+    id: "noti_2",
+    to: ["test2@example.com"],
+    subject: "Test Subject 2",
+    delivered_at: "2026-11-13T10:00:00.000Z",
+  }
 
   const req = {
     scope: {},
@@ -132,4 +142,37 @@ test("send test route uses fallback values for optional fields", async () => {
   assert.ok(mockWorkflow.lastInput)
   assert.equal(mockWorkflow.lastInput.to, "test2@example.com")
   assert.equal(mockWorkflow.lastInput.subject, "Test Subject 2")
+})
+
+test("send test route echoes the resolved recipients when the caller sent none", async () => {
+  mockWorkflow.returnDelivery = {
+    id: "noti_3",
+    to: ["ops@example.com"],
+    subject: "Postal test from Medusa Admin",
+    delivered_at: "2026-11-13T10:00:00.000Z",
+  }
+
+  const { output, response } = createResponse()
+
+  await POST({ scope: {}, validatedBody: {} } as any, response as any)
+
+  assert.deepEqual(output.payload?.to, ["ops@example.com"])
+})
+
+test("send test route never reuses a run id, so rapid tests are not deduplicated", async () => {
+  mockWorkflow.returnDelivery = {
+    id: "noti_4",
+    to: ["ops@example.com"],
+    subject: "Postal test from Medusa Admin",
+    delivered_at: "2026-11-13T10:00:00.000Z",
+  }
+  const ids = new Set<string>()
+
+  for (let index = 0; index < 20; index++) {
+    const { output, response } = createResponse()
+    await POST({ scope: {}, validatedBody: { to: "ops@example.com" } } as any, response as any)
+    ids.add(output.payload?.transaction_id as string)
+  }
+
+  assert.equal(ids.size, 20)
 })

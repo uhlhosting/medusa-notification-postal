@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "types": ["node", "jest"],
     "target": "ES2021",
     "esModuleInterop": true,
     "module": "Node16",
@@ -17,8 +18,7 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "checkJs": false,
-    "strict": true,
-    "types": ["node", "jest"]
+    "strict": true
   },
   "ts-node": {
     "swc": true

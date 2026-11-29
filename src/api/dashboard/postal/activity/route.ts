@@ -1,22 +1,51 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { MedusaError } from "@medusajs/framework/utils"
 import { resolvePostalModule } from "../../../../modules/postal/constants"
-import type { PostalWebhookRecord } from "../../../../modules/postal/webhooks"
+import {
+  POSTAL_WEBHOOK_ACTIVITY_FIELDS,
+  type PostalWebhookActivity,
+} from "../../../../modules/postal/webhooks"
 import type { PostalActivityQuery } from "./validators"
 
-type ActivityService = {
-  listAndCountPostalWebhookEvents: (filters: Record<string, unknown>, config: Record<string, unknown>) => Promise<[PostalWebhookRecord[], number]>
+const RETENTION_FLOOR_MS = 30 * 24 * 60 * 60 * 1000
+
+export type DashboardPostalActivityResponse = {
+  events: PostalWebhookActivity[]
+  count: number
+  limit: number
+  offset: number
 }
 
-export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const service = resolvePostalModule<ActivityService>(req.scope)
-  if (!service?.listAndCountPostalWebhookEvents) throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, "Postal activity unavailable")
-  const { limit, offset } = req.validatedQuery as PostalActivityQuery
+// Capability-only server-to-server surface (invariant 23). The global
+// middleware authenticates the assertion and sets `Cache-Control: no-store`.
+export async function GET(
+  req: MedusaRequest<unknown, PostalActivityQuery>,
+  res: MedusaResponse<DashboardPostalActivityResponse>
+) {
+  const service = resolvePostalModule(req.scope)
+  const { limit, offset } = req.validatedQuery
   const [records, count] = await service.listAndCountPostalWebhookEvents(
-    { created_at: { $gte: new Date(Date.now() - 30 * 86400000) } },
-    { take: limit, skip: offset, order: { created_at: "DESC", id: "DESC" }, select: ["id", "event_type", "status", "message_id", "occurred_at", "created_at"] }
+    { created_at: { $gte: new Date(Date.now() - RETENTION_FLOOR_MS) } },
+    {
+      take: limit,
+      skip: offset,
+      order: { created_at: "DESC", id: "DESC" },
+      select: [...POSTAL_WEBHOOK_ACTIVITY_FIELDS],
+    }
   )
-  const events = records.map(({ id, event_type, status, message_id, occurred_at, created_at }) => ({ id, event_type, status, message_id, occurred_at, created_at }))
-  res.setHeader("Cache-Control", "no-store")
-  return res.status(200).json({ events, count, limit, offset })
+
+  res.json({
+    events: records.map(
+      ({ id, event_type, status, message_id, occurred_at, created_at }) => ({
+        id,
+        event_type,
+        status,
+        message_id,
+        occurred_at,
+        created_at,
+      })
+    ),
+    count,
+    limit,
+    offset,
+  })
 }

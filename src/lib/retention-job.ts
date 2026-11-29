@@ -1,9 +1,8 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { resolvePostalModule } from "../modules/postal/constants"
+import { resolveOptionalPostalModule } from "../modules/postal/constants"
 import {
-  readPostalPluginOptions,
-  type PostalPluginOptionsReader,
+  resolvePostalPluginOptions,
   type ResolvedPostalPluginOptions,
   type ResolvedRetentionOption,
 } from "../modules/postal/options"
@@ -34,10 +33,10 @@ export type RunRetentionJobInput = {
 }
 
 /**
- * Shared body of the retention jobs. Inert unless the governing option is a
- * positive whole number: a store that has not opted in never runs the
- * workflow, so upgrading changes nothing for it. Logs counts and cutoffs only,
- * never recipients or content.
+ * Shared body of the retention jobs. Inert unless the plugin module is
+ * registered and the governing option is a positive whole number: a store that
+ * has not opted in never runs the workflow, so upgrading changes nothing for
+ * it. Logs counts and cutoffs only, never recipients or content.
  */
 export const runRetentionJob = async ({
   container,
@@ -46,8 +45,11 @@ export const runRetentionJob = async ({
   run,
   now = () => new Date(),
 }: RunRetentionJobInput): Promise<RetentionStepResult | null> => {
-  const service = resolvePostalModule<PostalPluginOptionsReader>(container)
-  const options: ResolvedPostalPluginOptions = await readPostalPluginOptions(service)
+  // Without the plugin module every option is off (invariant 21).
+  const service = resolveOptionalPostalModule(container)
+  const options: ResolvedPostalPluginOptions = service
+    ? await service.getPluginOptions()
+    : resolvePostalPluginOptions(undefined)
   const setting: ResolvedRetentionOption = options[option]
 
   if (setting.days === null) {

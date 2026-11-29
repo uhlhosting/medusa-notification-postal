@@ -42,19 +42,13 @@ const invokeGet = async (options: {
     scope: { resolve: () => null },
   } as any
 
-  const responseBody: any = { headers: {} }
+  const responseBody: any = {}
   const res = {
-    setHeader(key: string, value: string) {
-      responseBody.headers[key] = value
-    },
-    status(code: number) {
-      responseBody.status = code
-      return {
-        json(payload: any) {
-          responseBody.payload = payload
-          return payload
-        },
-      }
+    json(payload: any) {
+      responseBody.status = 200
+      responseBody.payload = payload.webhook
+      responseBody.raw = payload
+      return payload
     },
   } as any
 
@@ -79,9 +73,10 @@ test("admin webhook url route returns tokenized callback details", async () => {
   })
 
   assert.equal(body.status, 200)
-  assert.equal(body.headers["Cache-Control"], "no-store, private, max-age=0")
-  assert.equal(body.headers.Pragma, "no-cache")
-  assert.equal(body.payload.token, "token_123")
+  // Only the path and the absolute URL: never a bare token the client could
+  // combine with its own origin (invariant 10).
+  assert.deepEqual(Object.keys(body.raw), ["webhook"])
+  assert.deepEqual(Object.keys(body.payload).sort(), ["callback_url", "path"])
   assert.equal(body.payload.path, "/postal/webhooks/token_123")
   assert.equal(
     body.payload.callback_url,
@@ -151,7 +146,8 @@ test("admin webhook url route returns null callback_url when no origin exists", 
   const body = await invokeGet({ token: "token_789", headers: {} })
 
   assert.equal(body.status, 200)
-  assert.equal(body.payload.token, "token_789")
+  assert.equal("token" in body.payload, false)
+  assert.equal(body.payload.path, "/postal/webhooks/token_789")
   assert.equal(body.payload.callback_url, null)
 })
 
@@ -183,25 +179,24 @@ test("admin webhook url route falls back to VITE backend origin when MEDUSA back
   )
 })
 
-test("admin webhook url route fails when the token is missing", async () => {
-  const headers: Record<string, string> = {}
+test("admin webhook url route answers NOT_FOUND when the token is missing", async () => {
   const req = {
     headers: {},
     scope: { resolve: () => null },
   } as any
   const res = {
-    setHeader: (key: string, value: string) => {
-      headers[key] = value
-    },
-    status: () => ({ json: () => undefined }),
+    json: () => undefined,
   } as any
 
   const previous = process.env.POSTAL_WEBHOOK_TOKEN
   delete process.env.POSTAL_WEBHOOK_TOKEN
   try {
-    await assert.rejects(() => GET(req, res), MedusaError)
-    assert.equal(headers["Cache-Control"], "no-store, private, max-age=0")
-    assert.equal(headers.Pragma, "no-cache")
+    await assert.rejects(
+      () => GET(req, res),
+      (error: MedusaError) =>
+        error instanceof MedusaError &&
+        error.type === MedusaError.Types.NOT_FOUND
+    )
   } finally {
     if (previous === undefined) {
       delete process.env.POSTAL_WEBHOOK_TOKEN
@@ -209,22 +204,4 @@ test("admin webhook url route fails when the token is missing", async () => {
       process.env.POSTAL_WEBHOOK_TOKEN = previous
     }
   }
-})
-
-test("admin webhook url route percent-encodes a token with URL-reserved characters", async () => {
-  const token = "a/b?c#d%e+f="
-  const body = await invokeGet({
-    token,
-    env: { MEDUSA_BACKEND_URL: "https://api.example.com" },
-  })
-
-  assert.equal(body.payload.token, token)
-  assert.equal(body.payload.path, "/postal/webhooks/a%2Fb%3Fc%23d%25e%2Bf%3D")
-  const url = new URL(body.payload.callback_url)
-  assert.equal(url.search, "")
-  assert.equal(url.hash, "")
-  const segments = url.pathname.split("/").filter(Boolean)
-  assert.deepEqual(segments.slice(0, 2), ["postal", "webhooks"])
-  assert.equal(segments.length, 3)
-  assert.equal(decodeURIComponent(segments[2]!), token)
 })

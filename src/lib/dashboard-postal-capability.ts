@@ -24,7 +24,7 @@ redis.call('SET', KEYS[2], '1', 'EX', ARGV[1])
 return 1
 `
 
-const deny = () => new MedusaError(MedusaError.Types.NOT_ALLOWED, "Postal activity capability required")
+const deny = () => new MedusaError(MedusaError.Types.UNAUTHORIZED, "Postal activity capability required")
 const canonicalOrigin = (value: string) => {
   const url = new URL(value)
   return url.protocol === "https:" && !url.username && !url.password && url.origin === value

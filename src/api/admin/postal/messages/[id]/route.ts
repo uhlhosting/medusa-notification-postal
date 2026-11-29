@@ -1,69 +1,46 @@
-import {
+import type {
   AuthenticatedMedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
-import { MedusaError, Modules } from "@medusajs/framework/utils"
-import {
-  POSTAL_PROVIDER_ID,
-  resolvePostalProvider,
-} from "../../../../../providers/postal/resolve-provider"
+import { parsePostalMessageId } from "../../../../../providers/postal/message-id"
+import { resolvePostalProvider } from "../../../../../providers/postal/resolve-provider"
 
-type NotificationOwnershipRecord = {
-  external_id?: string | null
-  provider_id?: string | null
+export type AdminPostalMessageResponse = {
+  message: {
+    id: number
+    status: Record<string, unknown> | null
+    details: Record<string, unknown> | null
+    deliveries: Record<string, unknown>[]
+  }
 }
 
-type NotificationLookupService = {
-  listNotifications: (
-    filters: { external_id: string },
-    config: {
-      select: string[]
-      take: number
-    }
-  ) => Promise<NotificationOwnershipRecord[]>
-}
+const pickObject = (value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
 
+// Live inspection of one Postal message. The route delegates to the resolved
+// provider (invariant 13): no second Postal client, no credentials here. An
+// unknown id answers 404, a non-numeric one 400. Only the delivery state
+// (`status`, `details`) is returned, never the message bodies or raw source.
 export const GET = async (
   req: AuthenticatedMedusaRequest,
-  res: MedusaResponse
+  res: MedusaResponse<AdminPostalMessageResponse>
 ) => {
-  const id = String(req.params.id || "").trim()
-  const numericId = Number.parseInt(id, 10)
-
-  if (!id || !Number.isFinite(numericId) || String(numericId) !== id) {
-    throw new MedusaError(
-      MedusaError.Types.INVALID_DATA,
-      "Postal message lookup requires a numeric message id"
-    )
-  }
-
-  const notificationModule = req.scope.resolve(
-    Modules.NOTIFICATION
-  ) as NotificationLookupService
-  const notifications = await notificationModule.listNotifications(
-    { external_id: id },
-    { select: ["external_id", "provider_id"], take: 2 }
-  )
-  const ownsMessage = notifications.some(
-    (notification) =>
-      notification.external_id === id &&
-      notification.provider_id === POSTAL_PROVIDER_ID
-  )
-
-  if (!ownsMessage) {
-    throw new MedusaError(
-      MedusaError.Types.NOT_FOUND,
-      "Postal message not found"
-    )
-  }
-
-  // The provider performs the Postal-side tag check and response projection,
-  // keeping credentials, ownership enforcement and transport in one layer.
+  const id = parsePostalMessageId(req.params.id)
   const service = resolvePostalProvider(req.scope)
-  const inspection = await service.inspectMessage(numericId)
 
-  return res.status(200).json({
-    id: numericId,
-    ...inspection,
+  const [message, deliveries] = await Promise.all([
+    service.getMessageDetails(id),
+    service.getMessageDeliveries(id),
+  ])
+
+  res.json({
+    message: {
+      id,
+      status: pickObject(message.status),
+      details: pickObject(message.details),
+      deliveries,
+    },
   })
 }
