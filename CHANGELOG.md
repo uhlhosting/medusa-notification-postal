@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.4](https://github.com/uhlhosting/medusa-notification-postal/compare/v4.0.3...v4.0.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* **admin:** hide the empty filter bar of the tables ([74b216a](https://github.com/uhlhosting/medusa-notification-postal/commit/74b216a1877f5b2d5a907de5131aa83815e45b1e))
+
 ## [4.0.3](https://github.com/uhlhosting/medusa-notification-postal/compare/v4.0.2...v4.0.3) (2026-11-29)
 
 ### Bug Fixes
