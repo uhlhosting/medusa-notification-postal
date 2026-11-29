@@ -1,16 +1,272 @@
 # Changelog
 
-## Unreleased
+## [4.0.2](https://github.com/uhlhosting/medusa-notification-postal/compare/v4.0.1...v4.0.2) (2026-11-29)
 
-- Preserve unpublished callback receipts and rows with publication lease metadata during webhook retention purge. Published, unleased rows keep the configured creation-time cutoff; notification retention is unchanged.
+Brings the fixes that had landed only on the GitHub mirror ([#89](https://github.com/uhlhosting/medusa-notification-postal/pull/89)–[#102](https://github.com/uhlhosting/medusa-notification-postal/pull/102)) into 4.x.
 
-- Send-side and webhook-side now share one `POSTAL_WEBHOOK_TAG_PREFIX`. The provider declared its own copy of the literal the webhook matcher tests with `startsWith`, so a one-sided edit would have left sends working while every inbound callback was silently dropped as "not from this plugin".
-- Saving settings costs one database round trip instead of four. `persistPostalSettings` read the settings, re-read the row for an existence check, wrote, then re-read to build its return value; the returned snapshot is now built from the values just written plus the environment secrets. A "save + test" admin request drops from five reads to one, since the test path reuses the workflow's returned snapshot.
-- Inbound webhooks normalize their payload once instead of twice — the `sent`-and-from-this-plugin gate ran the full ~20-key normalization pass, then `recordPostalWebhookEvent` ran it again.
-- The tokenized webhook route now calls `handlePostalWebhookPost`, which previously had no production caller: the route reimplemented the identical response contract, so the handler's tests covered a copy rather than the shipped endpoint.
-- Template example payloads and the template option list are module-level constants instead of being rebuilt on every call, and the admin settings page memoizes its per-template lookups — that page has ~15 controlled inputs, so they were re-running on every keystroke.
-- Module resolution (`try { resolve } catch { null }`) was copy-pasted at five call sites and is now `resolvePostalModule()`; `toAbsoluteOrigin` was duplicated between the admin bundle and an API route; nine route entries repeated the same `authenticate("user", [...])` argument list.
-- The boot loader and the send workflow re-declared types that `modules/postal/settings.ts` and the send step already export.
+### Bug Fixes
+
+* **admin:** forbid caching the tokenized webhook URL ([ab9abb4](https://github.com/uhlhosting/medusa-notification-postal/commit/ab9abb424f686247677da6533e412338d5f8cafd)), from [#97](https://github.com/uhlhosting/medusa-notification-postal/pull/97)
+* **admin:** inspect only Postal messages this plugin sent, through an allowlist ([da93926](https://github.com/uhlhosting/medusa-notification-postal/commit/da93926fcb48b080281437e724ed5ecbc5e22802)), from [#94](https://github.com/uhlhosting/medusa-notification-postal/pull/94)
+* **postal:** fail closed when sandbox mode has no test recipient ([d7f4db8](https://github.com/uhlhosting/medusa-notification-postal/commit/d7f4db8916208926c7d93f239fe85e97f2162715)), from [#93](https://github.com/uhlhosting/medusa-notification-postal/pull/93)
+* **postal:** keep comments and quoted ">" out of the plain-text fallback, cap HTML in bytes ([9a112f5](https://github.com/uhlhosting/medusa-notification-postal/commit/9a112f52cae46cd074c11b54dd5848a0f5d5bcae)), from [#90](https://github.com/uhlhosting/medusa-notification-postal/pull/90), [#101](https://github.com/uhlhosting/medusa-notification-postal/pull/101) and [#102](https://github.com/uhlhosting/medusa-notification-postal/pull/102)
+* **provider:** keep header Reply-To, reserve sandbox headers, quote from_name, tighten the localhost guard ([c4800d6](https://github.com/uhlhosting/medusa-notification-postal/commit/c4800d68974812f6377ef353b9e13eb4aa77d400))
+* **retention:** purge webhook rows an earlier migration soft-deleted ([02827a9](https://github.com/uhlhosting/medusa-notification-postal/commit/02827a9465b79052a6050c4f3034bfdfcc6e0e99))
+* **retention:** warn when a purge run stops at its row limit ([785db3b](https://github.com/uhlhosting/medusa-notification-postal/commit/785db3bd50224fcf8499498401c3dbb37d58bde5))
+* **settings:** refuse unsafe base_url values at admin save and provider boot ([48a615a](https://github.com/uhlhosting/medusa-notification-postal/commit/48a615a8fdc2eba060934bcf4470770fa78771ad)), from [#98](https://github.com/uhlhosting/medusa-notification-postal/pull/98)
+* **webhooks:** bound the replay digest of UUID-less callbacks ([5e641d4](https://github.com/uhlhosting/medusa-notification-postal/commit/5e641d443b43fbcb454aa0278b35cf47d7cce0e0)), from [#95](https://github.com/uhlhosting/medusa-notification-postal/pull/95)
+* **webhooks:** drop engagement callbacks that carry a delivery-like status ([47813fd](https://github.com/uhlhosting/medusa-notification-postal/commit/47813fd3978e10833c14f4fb9653b864926268f6)), from [#96](https://github.com/uhlhosting/medusa-notification-postal/pull/96)
+* **webhooks:** never fall back to the SHA1 signature after a blank, duplicated or invalid SHA256 header ([6a92418](https://github.com/uhlhosting/medusa-notification-postal/commit/6a9241824af0d16f909eab2e0459f8950201912f)), from [#99](https://github.com/uhlhosting/medusa-notification-postal/pull/99)
+* **dashboard:** keep activity replay identifiers past the assertion lifetime ([a5d35f3](https://github.com/uhlhosting/medusa-notification-postal/commit/a5d35f3429e8a5c5fc8fd4016b27e39b6d26c32a))
+* **workflows:** send test cc/bcc once, not once per recipient ([b92be1c](https://github.com/uhlhosting/medusa-notification-postal/commit/b92be1ca56b9fae062e9b82fb708d02e66d212e6))
+
+The GitLab release notes for 4.0.2 also list commits from a GitHub branch built on 1.x (for example a Medusa 2.22 peer baseline). The merge into 4.x superseded them; 4.0.2 requires Medusa 2.23.1.
+
+## [4.0.1](https://github.com/uhlhosting/medusa-notification-postal/compare/v4.0.0...v4.0.1) (2026-11-27)
+
+## [4.0.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v3.0.4...v4.0.0) (2026-11-20)
+
+### Bug Fixes
+
+* **release:** require Medusa 2.23 as a major release ([704fb68](https://github.com/uhlhosting/medusa-notification-postal/commit/704fb6842e973faa93a3c8b50ced57876152c024))
+
+### BREAKING CHANGES
+
+* **release:** Require Medusa 2.23.0 and the coordinated React 19 Admin dependency set.
+
+## [3.0.4](https://github.com/uhlhosting/medusa-notification-postal/compare/v3.0.3...v3.0.4) (2026-11-20)
+
+### Bug Fixes
+
+* **admin:** support Medusa 2.23 mutation callbacks ([fb58727](https://github.com/uhlhosting/medusa-notification-postal/commit/fb58727dabe6172ec1db483fe2611ddd1c39ac8e))
+* **test:** retain approved release ages in packed consumers ([c78245f](https://github.com/uhlhosting/medusa-notification-postal/commit/c78245f94b124276afc4c58059ef75031dfbe490))
+
+## [3.0.3](https://github.com/uhlhosting/medusa-notification-postal/compare/v3.0.2...v3.0.3) (2026-11-14)
+
+## [3.0.2](https://github.com/uhlhosting/medusa-notification-postal/compare/v3.0.1...v3.0.2) (2026-11-14)
+
+## [3.0.1](https://github.com/uhlhosting/medusa-notification-postal/compare/v3.0.0...v3.0.1) (2026-11-14)
+
+## [3.0.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v2.0.0...v3.0.0) (2026-11-14)
+
+### Features
+
+* send through native Medusa notifications only ([129fba3](https://github.com/uhlhosting/medusa-notification-postal/commit/129fba3d3d0ee3fa9b3b5228f1480269fdc3a39d))
+
+### BREAKING CHANGES
+
+* sendPostalEmailWorkflow and its hooks are removed; use
+sendNotificationsStep or createNotifications. provider_data.subject, html,
+text and from are rejected; pass content and from instead. workflow_event
+and workflow_run_id are gone; use trigger_type and a per-recipient
+idempotency_key. POST /admin/postal/send-test returns transaction_id instead
+of workflow_run_id.
+
+## [2.0.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.1.5...v2.0.0) (2026-11-13)
+
+### Bug Fixes
+
+* **admin:** clear the restart notice on first read and fix drawer markup ([ef51de3](https://github.com/uhlhosting/medusa-notification-postal/commit/ef51de3ebc5c539c69e531f6dc697419a6c00591))
+* **postal:** address native review findings ([52c20bc](https://github.com/uhlhosting/medusa-notification-postal/commit/52c20bc123b654031b07942e62da41cacd290cf9))
+* **postal:** align module, provider and jobs with native Medusa patterns ([ce91712](https://github.com/uhlhosting/medusa-notification-postal/commit/ce91712668d53060ad0a3bd992d1a4fba79f6bf7))
+* **workflows:** compose Postal workflows natively and harden test payloads ([cc0d969](https://github.com/uhlhosting/medusa-notification-postal/commit/cc0d96921b6b9e51f3bf4c80390cfc1a9fb132ca))
+
+### Features
+
+* **admin:** rebuild Postal admin on native Medusa dashboard layouts and components ([497ab22](https://github.com/uhlhosting/medusa-notification-postal/commit/497ab22ac90b7462b27f2f98444fa8eef417d2f9))
+* **api:** native admin list endpoints and route contracts for Postal ([41b67d0](https://github.com/uhlhosting/medusa-notification-postal/commit/41b67d0666916034c717a00a5d2509b94ba5ac8a))
+
+### BREAKING CHANGES
+
+* **admin:** the Postal admin pages moved from /postal and
+/plugin-settings/postal to /settings/postal and /settings/postal/activity,
+admin translations moved to the postal namespace, and @medusajs/dashboard,
+react-hook-form and @hookform/resolvers are new peer dependencies.
+* **api:** POST /admin/plugin-settings/postal takes the settings
+fields as the body and, like GET, returns { settings }; /admin/postal/health,
+/admin/postal/messages/:id, /admin/postal/send-test, /admin/postal/webhook-url
+and POST /postal/webhooks/:token return new response shapes (see README,
+"Upgrade notes").
+* **workflows:** sendPostalEmailWorkflow returns { notifications,
+deduplicated } instead of { success, delivery, deliveries };
+publishPostalWebhookWorkflow takes { id } instead of a string;
+POST /admin/postal/send-test rejects `from` and unregistered template names.
+* **postal:** notifications must carry a subject and an html or text body
+in content or provider_data; notification.data is no longer read; the `from`
+provider option must be one plain address; webhook and dashboard capability
+authentication failures answer 401 instead of 400; GET /admin/postal/webhooks
+accepts only limit/offset and returns { events, count, limit, offset }.
+
+## [1.1.5](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.1.4...v1.1.5) (2026-11-13)
+
+### Bug Fixes
+
+* **postal:** redact webhook workflows and guard API destinations ([23ea154](https://github.com/uhlhosting/medusa-notification-postal/commit/23ea154d10b3fe4ec70d5eada339414c916c01f4))
+
+## [1.1.4](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.1.3...v1.1.4) (2026-11-12)
+
+### Bug Fixes
+
+* **admin:** share the dashboard's react-query, router and i18n copies ([c5e38f5](https://github.com/uhlhosting/medusa-notification-postal/commit/c5e38f59ad4d036083173561749adca39f2831cf))
+
+## [1.1.3](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.1.2...v1.1.3) (2026-11-12)
+
+## [1.1.2](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.1.1...v1.1.2) (2026-11-11)
+
+### Bug Fixes
+
+* **postal:** keep secrets out of workflow state and responses ([dbbbb3f](https://github.com/uhlhosting/medusa-notification-postal/commit/dbbbb3f28a56d56f658e26a9f1d2e5c3add8c0bb))
+
+## [1.1.1](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.1.0...v1.1.1) (2026-11-11)
+
+## [1.1.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.0.3...v1.1.0) (2026-11-07)
+
+### Bug Fixes
+
+* **admin:** load translations through Medusa's i18n extension only ([6cf2832](https://github.com/uhlhosting/medusa-notification-postal/commit/6cf28325909ac094c183c33f44ec5f9b4d21d7cd))
+* **admin:** warn that a saved Postal base URL must match the provider option ([d408df1](https://github.com/uhlhosting/medusa-notification-postal/commit/d408df10032a60875d1f7254f9b98ee88125c554))
+* **provider:** accept the array Postal returns for message deliveries ([0246805](https://github.com/uhlhosting/medusa-notification-postal/commit/02468054e87d720226fb52d8fbbbd166d9399a3c))
+* **settings:** store cleared fields and report pending_restart ([f0715ce](https://github.com/uhlhosting/medusa-notification-postal/commit/f0715ceb484b1da83beaffebd0409839cfe59c91))
+
+### Features
+
+* **admin:** inspect a Postal message from the activity page ([30ee225](https://github.com/uhlhosting/medusa-notification-postal/commit/30ee225bbfde263cde4de2a371f01ccda8b58e8e))
+* **admin:** rebuild the admin pages on native Medusa components ([6de13b6](https://github.com/uhlhosting/medusa-notification-postal/commit/6de13b63e6f624c027811c8d873323d4fe7fbe23))
+
+## [1.0.3](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.0.2...v1.0.3) (2026-11-07)
+
+### Bug Fixes
+
+* **release:** run release verification with a standalone pnpm binary ([47968ce](https://github.com/uhlhosting/medusa-notification-postal/commit/47968ce2ebf8f398822340a9e1b80b722c371ffc))
+
+## [1.0.2](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.0.1...v1.0.2) (2026-11-03)
+
+### Bug Fixes
+
+* **migrations:** rename the replay migration off a name Mautic also uses ([7d0b925](https://github.com/uhlhosting/medusa-notification-postal/commit/7d0b925231144e87e315c9025e81ce0ab8836f47))
+
+## [1.0.1](https://github.com/uhlhosting/medusa-notification-postal/compare/v1.0.0...v1.0.1) (2026-10-16)
+
+### Bug Fixes
+
+* **retention:** preserve unpublished callback receipts ([a0110a0](https://github.com/uhlhosting/medusa-notification-postal/commit/a0110a0a6115d934b98f0ebe09a0094893204c61))
+
+## [1.0.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.8.0...v1.0.0) (2026-10-11)
+
+* fix(postal)!: fence callback publication and bound provider transport ([fdaa52d](https://github.com/uhlhosting/medusa-notification-postal/commit/fdaa52d87a359df716605fd46fabb0d89cf11a75))
+
+### Bug Fixes
+
+* **postal:** apply persisted boot settings with revision fencing ([6e4528f](https://github.com/uhlhosting/medusa-notification-postal/commit/6e4528f1857f0cc5eada46b7d0703ffbf06ecb74))
+
+### BREAKING CHANGES
+
+* Requires Medusa 2.21.2/UI 4.2.6 and the callback replay/publication migration before resuming all servers and workers. Callback history uses provider UUID/canonical digest replay identity, preserves recurring events and requires downstream stable-event-ID deduplication on unknown bus acknowledgment. Postal URLs reject credentials/query/fragment and redirects; destinations are trusted operator boot configuration.
+
+## [0.8.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.7.2...v0.8.0) (2026-10-11)
+
+### Features
+
+* **postal:** expose capability-only delivery activity ([3cf15b1](https://github.com/uhlhosting/medusa-notification-postal/commit/3cf15b1d4dfc091f196c9400c3bb1f901c8e0066))
+
+## [0.7.2](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.7.1...v0.7.2) (2026-10-07)
+
+### Bug Fixes
+
+* **postal:** redact delivery activity data ([34d5b08](https://github.com/uhlhosting/medusa-notification-postal/commit/34d5b0897566768912a9b137fd24208fc8e56e9b))
+
+## [0.7.1](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.7.0...v0.7.1) (2026-10-04)
+
+### Bug Fixes
+
+* **admin:** send request bodies the strict admin schemas accept ([5a01809](https://github.com/uhlhosting/medusa-notification-postal/commit/5a01809309efbbe4cc295f2d6a4b090ad3d11c80))
+* **provider:** make the SSRF guard see bracketed IPv6 hosts ([99d2e5d](https://github.com/uhlhosting/medusa-notification-postal/commit/99d2e5df66ac6f34e8acf60ccaa4c6f8c07e108c))
+* **webhooks:** record Postal's real {event, payload} webhook envelope ([dd0e6c5](https://github.com/uhlhosting/medusa-notification-postal/commit/dd0e6c5276ebcb4062378958da0861774e674034))
+
+## [0.7.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.6.1...v0.7.0) (2026-09-30)
+
+### Features
+
+* **webhooks:** verify optional Postal RSA webhook signatures ([976ae26](https://github.com/uhlhosting/medusa-notification-postal/commit/976ae26d41fdb2e4ffcec76f7aa636c956bac41b))
+
+## [0.6.1](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.6.0...v0.6.1) (2026-09-19)
+
+### Bug Fixes
+
+* **provider:** check a caller Reply-To header like reply_to ([b97c1ff](https://github.com/uhlhosting/medusa-notification-postal/commit/b97c1ff2cdde83cba962a76b8887031907151ac3))
+
+## [0.6.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.5.0...v0.6.0) (2026-09-19)
+
+### Bug Fixes
+
+* **provider:** drop an invalid reply_to and honour request_timeout_ms ([a71f4d6](https://github.com/uhlhosting/medusa-notification-postal/commit/a71f4d6633f94c5951c3d5e94ce4aee903e3eb22))
+
+### Features
+
+* **retention:** add opt-in purges for notification rows and webhook events ([1f394ab](https://github.com/uhlhosting/medusa-notification-postal/commit/1f394abddce3b366b2395aec156f8a6c09fc0b4e))
+* **webhooks:** add ignore_engagement_webhooks option ([4777af7](https://github.com/uhlhosting/medusa-notification-postal/commit/4777af754867eeda544dcc8ef803d1fb4de1499a))
+
+## [0.5.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.4.4...v0.5.0) (2026-09-13)
+
+### Features
+
+* **provider:** redirect all mail to one address in sandbox mode ([354b6f7](https://github.com/uhlhosting/medusa-notification-postal/commit/354b6f79395ea7f3c52544bf4dcbc21d96194c00))
+
+## [0.4.4](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.4.3...v0.4.4) (2026-09-05)
+
+## [0.4.3](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.4.2...v0.4.3) (2026-09-04)
+
+### Bug Fixes
+
+* **plugin:** complete Medusa readiness remediation ([ed61741](https://github.com/uhlhosting/medusa-notification-postal/commit/ed6174170793d222a7d996a37d957ca063af24c9))
+
+## [0.4.2](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.4.1...v0.4.2) (2026-09-03)
+
+### Bug Fixes
+
+* **admin:** resolve type errors and sonar lint findings ([b3ad420](https://github.com/uhlhosting/medusa-notification-postal/commit/b3ad420719154c024209da69e870ae339224a609))
+
+## [0.4.1](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.4.0...v0.4.1) (2026-09-03)
+
+### Bug Fixes
+
+* **plugin:** align with MedusaJS v2 production readiness ([a8020fa](https://github.com/uhlhosting/medusa-notification-postal/commit/a8020fa1bece27d0d7cb905cb6fec5a041a1943c))
+
+## [0.4.0](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.3.11...v0.4.0) (2026-09-02)
+
+### Bug Fixes
+
+* **postal:** resolve merge conflict marker and type errors ([e585521](https://github.com/uhlhosting/medusa-notification-postal/commit/e58552119f7a0be9fd163660c0f42637bfb5ef47))
+
+### Features
+
+* **postal:** consolidate Jules performance optimizations, test coverage, and dependabot updates ([c9b21ce](https://github.com/uhlhosting/medusa-notification-postal/commit/c9b21ce3737b253cfb2e74262053eeaba6f88df3))
+
+## [0.3.11](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.3.10...v0.3.11) (2026-08-23)
+
+### Performance Improvements
+
+* **postal:** collapse settings writes to one round trip and share the webhook tag ([ba192b2](https://github.com/uhlhosting/medusa-notification-postal/commit/ba192b229bc4a7d5085367058a1d4c55491a8366))
+
+## [0.3.10](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.3.9...v0.3.10) (2026-08-16)
+
+## [0.3.9](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.3.8...v0.3.9) (2026-08-16)
+
+## [0.3.8](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.3.7...v0.3.8) (2026-08-15)
+
+## [0.3.7](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.3.6...v0.3.7) (2026-08-15)
+
+## [0.3.6](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.3.5...v0.3.6) (2026-08-15)
+
+### Bug Fixes
+
+* **peers:** support react-i18next 17 hosts ([2cc1649](https://github.com/uhlhosting/medusa-notification-postal/commit/2cc164950955f800b4af3ab8d1a48a40839b8c0a))
+
+## [0.3.5](https://github.com/uhlhosting/medusa-notification-postal/compare/v0.3.4...v0.3.5) (2026-08-10)
+
+### Bug Fixes
+
+* **settings:** build the module service from the local cradle at boot ([2733475](https://github.com/uhlhosting/medusa-notification-postal/commit/27334753d0cd15a9cdccfb0ae9f82afde5384c95))
 
 ## 0.3.4 - 2026-08-10
 
