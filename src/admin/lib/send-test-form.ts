@@ -15,6 +15,10 @@ export const SEND_TEST_LIMITS = {
   headerValue: 998,
 } as const
 
+// The server measures bodies in UTF-8 bytes, not characters.
+const withinBodyLimit = (value: string) =>
+  new TextEncoder().encode(value).length <= SEND_TEST_LIMITS.body
+
 export type PostalSendTestFormMessages = {
   email: string
   emailList: string
@@ -110,8 +114,8 @@ export const createPostalSendTestFormSchema = (
       messages.recipientRequired
     ),
     subject: z.string().trim().max(SEND_TEST_LIMITS.subject, messages.tooLong),
-    text: z.string().max(SEND_TEST_LIMITS.body, messages.tooLong),
-    html: z.string().max(SEND_TEST_LIMITS.body, messages.tooLong),
+    text: z.string().refine(withinBodyLimit, messages.tooLong),
+    html: z.string().refine(withinBodyLimit, messages.tooLong),
     from_name: z.string().trim().max(SEND_TEST_LIMITS.name, messages.tooLong),
     reply_to: z
       .string()

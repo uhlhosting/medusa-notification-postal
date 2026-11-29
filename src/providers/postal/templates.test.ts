@@ -107,6 +107,58 @@ test("stripHtml drops tags, style and script content and decodes common entities
   assert.equal(stripHtml("text < unterminated"), "text")
 })
 
+test("stripHtml ignores html comments, including markup examples and MSO blocks", () => {
+  assert.equal(stripHtml("<p>Hello</p><!-- 2 > 1 and <style> is only an example --><p>world</p>"), "Hello world")
+  assert.equal(stripHtml("<p>Hello</p><!--[if mso]><p>mso only</p><![endif]--><p>world</p>"), "Hello world")
+  assert.equal(stripHtml("<!-- hidden -->"), "")
+})
+
+test("stripHtml keeps greater-than signs inside quoted attributes", () => {
+  for (const html of [
+    "<p title=\"2 > 1\">Hello</p>",
+    "<p title='2 > 1'>Hello</p>",
+    "<img src=\"a>b\"/>Hello",
+    "<img/src=\"a>b\">Hello",
+    "<p a/b=\"x>y\">Hello</p>",
+    "<div data-note=\"><!--\">Hello</div>",
+    "<a href=/search?filter='>Hello</a>",
+  ]) {
+    assert.equal(stripHtml(html), "Hello", html)
+  }
+})
+
+test("stripHtml closes html comments like the HTML tokenizer", () => {
+  for (const [html, text] of [
+    ["<!-->visible--><p>after</p>", "visible--> after"],
+    ["<!--->visible--><p>after</p>", "visible--> after"],
+    ["<p>Hello</p><!-- note --!><p>world</p>", "Hello world"],
+    ["<p>Hello</p><!-- never closed <p>hidden</p>", "Hello"],
+    ["<!--!> hidden -->visible", "visible"],
+    ["<!----!>visible", "visible"],
+  ]) {
+    assert.equal(stripHtml(html), text, html)
+  }
+})
+
+test("stripHtml never exposes markup after an unbalanced quote", () => {
+  assert.equal(
+    stripHtml("<a href=\"https://example.com>Click</a><p>more</p>"),
+    "Click more"
+  )
+})
+
+test("stripHtml rescans an unbalanced quote only once", () => {
+  // Every tag hides its first ">" in a closed quote and runs into the final
+  // open quote. Rescanning each one to the end would be quadratic.
+  const started = Date.now()
+  stripHtml("<a b='>'".repeat(20_000) + " c=\"")
+  assert.ok(Date.now() - started < 2000)
+})
+
+test("stripHtml decodes double-encoded entities only once", () => {
+  assert.equal(stripHtml("<p>&amp;lt;b&amp;gt; &amp;amp;</p>"), "&lt;b&gt; &amp;")
+})
+
 test("stripHtml stays linear on '<'-heavy input", () => {
   const started = Date.now()
   stripHtml("<".repeat(200_000) + "a".repeat(10))
@@ -146,4 +198,15 @@ test("resolvePostalSender uses fallback from and omits empty reply-to", () => {
 
   assert.equal(resolved.from, "fallback@example.com")
   assert.equal(resolved.reply_to, undefined)
+})
+
+test("resolvePostalTemplate caps html at 2 MiB measured in UTF-8 bytes", () => {
+  assert.throws(
+    () => resolvePostalTemplate("t", { subject: "S", html: "é".repeat(1_048_577) }),
+    /exceeds the 2 MiB limit/
+  )
+  assert.equal(
+    resolvePostalTemplate("t", { subject: "S", html: "é".repeat(1_048_576) }).subject,
+    "S"
+  )
 })
