@@ -26,6 +26,7 @@ import {
   NOTIFICATIONS_TABLE_PREFIX,
   toNotificationsQuery,
 } from "../../lib/table-queries"
+import { TABLE_CONTAINER_CLASS } from "../../lib/list-table"
 
 const columnHelper = createDataTableColumnHelper<AdminPostalNotification>()
 const filterHelper = createDataTableFilterHelper<AdminPostalNotification>()
@@ -136,7 +137,7 @@ export const NotificationsSection = () => {
   }
 
   return (
-    <Container className="divide-y p-0">
+    <Container className={TABLE_CONTAINER_CLASS}>
       <DataTable
         data={notifications}
         columns={columns}

@@ -22,6 +22,7 @@ import {
   WEBHOOK_EVENTS_TABLE_PREFIX,
   toWebhookEventsQuery,
 } from "../../lib/table-queries"
+import { TABLE_CONTAINER_CLASS } from "../../lib/list-table"
 
 type WebhookEvent = AdminPostalWebhookEventsResponse["events"][number]
 
@@ -131,7 +132,7 @@ export const WebhookEventsSection = () => {
   }
 
   return (
-    <Container className="divide-y p-0">
+    <Container className={TABLE_CONTAINER_CLASS}>
       <DataTable
         data={events}
         columns={columns}
