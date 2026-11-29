@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { MedusaError } from "@medusajs/framework/utils"
 import {
   isPostalWebhookFromPlugin,
   normalizePostalWebhookPayload,
@@ -112,6 +113,60 @@ test("normalizePostalWebhookPayload handles missing values safely", () => {
   assert.equal(event.status, "unknown")
   assert.equal(event.message_id, null)
   assert.equal(event.occurred_at, null)
+})
+
+test("normalizePostalWebhookPayload bounds UUID-less replay canonicalization", () => {
+  let overDepth: unknown = "leaf"
+  for (let depth = 0; depth < 64; depth++) overDepth = [overDepth]
+
+  const overProperties = Object.fromEntries(
+    Array.from({ length: 6_000 }, (_, index) => [`property_${index}`, null])
+  )
+  const bodies: Array<Record<string, unknown>> = [
+    { nested: overDepth },
+    { values: Array.from({ length: 20_000 }, () => null) },
+    overProperties,
+  ]
+
+  for (const body of bodies) {
+    assert.throws(
+      () => normalizePostalWebhookPayload(body),
+      (error: unknown) =>
+        error instanceof MedusaError &&
+        error.type === MedusaError.Types.INVALID_DATA &&
+        error.message === "Postal webhook payload exceeds replay complexity limits"
+    )
+  }
+})
+
+test("normalizePostalWebhookPayload preserves canonical replay identity", () => {
+  const first = normalizePostalWebhookPayload({
+    event: "MessageSent",
+    details: { z: [1, { b: true, a: null }], a: "accepted" },
+  })
+  const reordered = normalizePostalWebhookPayload({
+    details: { a: "accepted", z: [1, { a: null, b: true }] },
+    event: "MessageSent",
+  })
+  const changed = normalizePostalWebhookPayload({
+    event: "MessageSent",
+    details: { z: [1, { b: false, a: null }], a: "accepted" },
+  })
+  const firstUuid = normalizePostalWebhookPayload({
+    uuid: "9d1f4c1e-0000-4000-8000-000000000001",
+    event: "MessageSent",
+    payload: { status: "Sent" },
+  })
+  const retriedUuid = normalizePostalWebhookPayload({
+    uuid: "9d1f4c1e-0000-4000-8000-000000000001",
+    event: "MessageSent",
+    payload: { status: "Sent", details: "retry included more data" },
+  })
+
+  assert.match(first.replay_key ?? "", /^[a-f0-9]{64}$/)
+  assert.equal(reordered.replay_key, first.replay_key)
+  assert.notEqual(changed.replay_key, first.replay_key)
+  assert.equal(retriedUuid.replay_key, firstUuid.replay_key)
 })
 
 test("normalizePostalWebhookPayload handles explicit loaded and dns error event labels", () => {
@@ -436,6 +491,7 @@ test("normalizePostalWebhookPayload falls back to the generic webhook label for 
 
 type FakeWebhookServiceOpts = {
   throwOnCreate?: boolean
+  replayError?: () => Error
 }
 
 const createFakeWebhookService = (opts: FakeWebhookServiceOpts = {}): any => {
@@ -457,6 +513,7 @@ const createFakeWebhookService = (opts: FakeWebhookServiceOpts = {}): any => {
       if (opts.throwOnCreate) throw new Error("database unavailable")
       const isDuplicate = rows.some((r) => r.replay_key === data.replay_key)
       if (isDuplicate) {
+        if (opts.replayError) throw opts.replayError()
         const err = new Error("duplicate key value violates unique constraint") as any
         err.code = "23505"
         throw err
@@ -569,6 +626,20 @@ test("recordPostalWebhookEvent ignores unrecognized lifecycle events", async () 
 
   assert.equal(event, null)
   assert.equal(service.created.length, 0)
+})
+
+test("recordPostalWebhookEvent confirms a replay by re-reading its key, whatever the error says", async () => {
+  // Medusa's dbErrorMapper drops the pg code; the wording may change too.
+  const service = createFakeWebhookService({
+    replayError: () =>
+      new MedusaError(MedusaError.Types.INVALID_DATA, "Postal webhook event conflict"),
+  })
+  const payload = { event: "message.sent", status: "sent", tag: "uhlhosting.medusa-notification-postal:postal-test" }
+  const first = await recordPostalWebhookEvent(service, payload)
+  const replay = await recordPostalWebhookEvent(service, payload)
+  assert.equal(service.created.length, 1)
+  assert.equal(replay?.id, first?.id)
+  assert.equal(replay?.duplicate, true)
 })
 
 test("recordPostalWebhookEvent throws when persistence fails", async () => {
@@ -753,6 +824,8 @@ test("recordPostalWebhookEvent drops engagement callbacks when told to ignore th
   for (const [event, status] of [
     ["message.link_clicked", "clicked"],
     ["MessageLoaded", "loaded"],
+    ["MessageLinkClicked", "sent"],
+    ["message.loaded", "failed"],
   ]) {
     const recorded = await recordPostalWebhookEvent(
       service,
@@ -768,6 +841,17 @@ test("recordPostalWebhookEvent drops engagement callbacks when told to ignore th
   assert.equal(service.created.length, 0)
 
   // Delivery outcomes are still recorded with the option on.
+  const sent = await recordPostalWebhookEvent(
+    service,
+    {
+      event: "message.sent",
+      status: "sent",
+      message: { id: "msg_sent", recipient: "r@example.com", tag },
+    },
+    { ignoreEngagement: true }
+  )
+  assert.notEqual(sent, null)
+
   const bounced = await recordPostalWebhookEvent(
     service,
     {
@@ -778,7 +862,7 @@ test("recordPostalWebhookEvent drops engagement callbacks when told to ignore th
     { ignoreEngagement: true }
   )
   assert.notEqual(bounced, null)
-  assert.equal(service.created.length, 1)
+  assert.equal(service.created.length, 2)
 })
 
 test("recordPostalWebhookEvent keeps recording engagement callbacks by default", async () => {

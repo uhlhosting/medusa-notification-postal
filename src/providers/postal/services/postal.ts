@@ -22,6 +22,7 @@ import { isSingleEmailAddress } from "../address"
 // The webhook side matches this exact prefix to attribute callbacks back to the
 // plugin, so writer and reader must share one definition.
 import { POSTAL_WEBHOOK_TAG_PREFIX } from "../../../modules/postal/webhooks"
+import { isSafePostalBaseUrl } from "../../../modules/postal/base-url"
 
 const CRLF_REGEX = /[\r\n]/
 
@@ -51,6 +52,32 @@ const isPostalApiObject = (value: unknown): value is PostalApiData =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value)
 
 export const POSTAL_MESSAGE_EXPANSIONS = ["status", "details"] as const
+
+export type PostalMessageInspection = {
+  id: number
+  status: { status: string | null } | null
+  details: {
+    rcpt_to: string | null
+    mail_from: string | null
+    subject: string | null
+    message_id: string | null
+    timestamp: number | null
+    tag: string | null
+  } | null
+  deliveries: Array<{
+    id: number
+    status: string | null
+    details: string | null
+    output: string | null
+    timestamp: number | null
+  }>
+}
+
+const inspectionString = (value: unknown): string | null =>
+  typeof value === "string" ? value : null
+
+const inspectionNumber = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null
 
 const isPostalApiList = (value: unknown): value is PostalApiData[] =>
   Array.isArray(value)
@@ -109,11 +136,31 @@ for (const [address, prefix, family] of [
   ["fc00::", 7, "ipv6"], ["fe80::", 10, "ipv6"],
 ] as const) blockedPostalAddresses.addSubnet(address, prefix, family)
 
+// IPv4-compatible (::/96), IPv4-translated (::ffff:0:0:0/96) and NAT64
+// (64:ff9b::/96) literals carry an IPv4 address in their last 32 bits.
+const embeddedPostalIPv4 = (address: string): string | null => {
+  const halves = address.split("::")
+  if (halves.length > 2) return null
+  const parse = (part: string) => (part ? part.split(":").map((g) => parseInt(g, 16)) : [])
+  const head = parse(halves[0] ?? "")
+  const tail = halves.length === 2 ? parse(halves[1] ?? "") : []
+  const missing = 8 - head.length - tail.length
+  if (missing < 0) return null
+  const g = [...head, ...new Array(missing).fill(0), ...tail]
+  if (g.length !== 8 || g.some((x) => !Number.isInteger(x) || x < 0 || x > 0xffff)) return null
+  const zeros = (from: number, to: number) => g.slice(from, to).every((x) => x === 0)
+  const carries = zeros(0, 6) || (zeros(0, 4) && g[4] === 0xffff && g[5] === 0) ||
+    (g[0] === 0x64 && g[1] === 0xff9b && zeros(2, 6))
+  return carries ? [g[6]! >> 8, g[6]! & 0xff, g[7]! >> 8, g[7]! & 0xff].join(".") : null
+}
+
 const isBlockedPostalBaseUrl = (baseUrl: string): boolean => {
-  const hostname = new URL(baseUrl).hostname.toLowerCase().replace(/\.$/, "")
+  const hostname = new URL(baseUrl).hostname.toLowerCase().replace(/\.+$/, "")
   if (hostname === "localhost" || hostname.endsWith(".localhost")) return true
   const address = hostname.replace(/^\[|\]$/g, "")
   const family = isIP(address)
+  const embedded = family === 6 ? embeddedPostalIPv4(address) : null
+  if (embedded) return blockedPostalAddresses.check(embedded, "ipv4")
   return family !== 0 && blockedPostalAddresses.check(address, family === 4 ? "ipv4" : "ipv6")
 }
 
@@ -183,21 +230,14 @@ const parsePostalOptions = (
     throw invalidOption("Postal API mode requires 'base_url'")
   }
 
-  let parsedBaseUrl: URL
-  try {
-    parsedBaseUrl = new URL(baseUrl)
-  } catch {
+  if (!URL.canParse(baseUrl)) {
     throw invalidOption("Postal 'base_url' must be a valid absolute URL")
   }
-  if (
-    (parsedBaseUrl.protocol !== "http:" && parsedBaseUrl.protocol !== "https:") ||
-    parsedBaseUrl.username ||
-    parsedBaseUrl.password ||
-    parsedBaseUrl.search ||
-    parsedBaseUrl.hash
-  ) {
+  // Same predicate as the admin settings schema: also refuses an empty "?" or
+  // "#" and control characters, which URL.search/URL.hash do not report.
+  if (!isSafePostalBaseUrl(baseUrl)) {
     throw invalidOption(
-      "Postal 'base_url' must use http/https without credentials, query or fragment"
+      "Postal 'base_url' must use http/https without credentials, query, fragment or control characters"
     )
   }
 
@@ -238,6 +278,14 @@ export const SANDBOX_HEADER = "X-Postal-Sandbox"
 export const SANDBOX_ORIGINAL_TO_HEADER = "X-Postal-Sandbox-To"
 export const SANDBOX_ORIGINAL_CC_HEADER = "X-Postal-Sandbox-Cc"
 export const SANDBOX_ORIGINAL_BCC_HEADER = "X-Postal-Sandbox-Bcc"
+const RESERVED_SANDBOX_HEADERS: ReadonlySet<string> = new Set(
+  [SANDBOX_HEADER, SANDBOX_ORIGINAL_TO_HEADER, SANDBOX_ORIGINAL_CC_HEADER, SANDBOX_ORIGINAL_BCC_HEADER]
+    .map((name) => name.toLowerCase())
+)
+const withoutReservedSandboxHeaders = (headers: Record<string, string>) =>
+  Object.fromEntries(Object.entries(headers).filter(
+    ([name]) => !RESERVED_SANDBOX_HEADERS.has(name.toLowerCase().replace(/_/g, "-"))
+  ))
 
 export type PostalSandboxConfig = {
   enabled: boolean
@@ -474,6 +522,54 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     }, isPostalApiList)
   }
 
+  /**
+   * The admin drawer's view of one message: an explicit allowlist of delivery
+   * fields, never raw Postal objects. A message without the plugin tag answers
+   * 404, so a stale or wrong local external id cannot open another
+   * application's message on a shared Postal server. The route checks the
+   * local notification mapping before calling this.
+   */
+  async inspectMessage(id: string | number): Promise<PostalMessageInspection> {
+    const numericId = parsePostalMessageId(id)
+    const message = await this.getMessageDetails(numericId)
+    const status = isPostalApiObject(message.status) ? message.status : null
+    const details = isPostalApiObject(message.details) ? message.details : null
+    const tag = inspectionString(details?.tag)
+
+    if (!tag?.startsWith(POSTAL_WEBHOOK_TAG_PREFIX)) {
+      throw new MedusaError(MedusaError.Types.NOT_FOUND, "Postal message not found")
+    }
+
+    const deliveries = await this.getMessageDeliveries(numericId)
+
+    return {
+      id: numericId,
+      status: status ? { status: inspectionString(status.status) } : null,
+      details: details
+        ? {
+            rcpt_to: inspectionString(details.rcpt_to),
+            mail_from: inspectionString(details.mail_from),
+            subject: inspectionString(details.subject),
+            message_id: inspectionString(details.message_id),
+            timestamp: inspectionNumber(details.timestamp),
+            tag,
+          }
+        : null,
+      deliveries: deliveries.flatMap((delivery) => {
+        const deliveryId = inspectionNumber(delivery.id)
+        return deliveryId === null
+          ? []
+          : [{
+              id: deliveryId,
+              status: inspectionString(delivery.status),
+              details: inspectionString(delivery.details),
+              output: inspectionString(delivery.output),
+              timestamp: inspectionNumber(delivery.timestamp),
+            }]
+      }),
+    }
+  }
+
   private async sendViaApi(
     payload: PostalSendPayload
   ): Promise<ProviderSendNotificationResultsDTO> {
@@ -666,9 +762,10 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     headers: Record<string, string>,
     replyTo: string | undefined,
     context: string
-  ): Record<string, string> {
+  ): { headers: Record<string, string>; replyTo: string | undefined } {
     const result: Record<string, string> = {}
     let kept = Boolean(replyTo)
+    let keptHeaderValue: string | undefined
 
     for (const [name, value] of Object.entries(headers)) {
       if (name.toLowerCase() !== "reply-to") {
@@ -683,6 +780,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       if (isSingleEmailAddress(value)) {
         result[name] = value
         kept = true
+        keptHeaderValue = value.trim()
         continue
       }
 
@@ -691,7 +789,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       )
     }
 
-    return result
+    return { headers: result, replyTo: keptHeaderValue }
   }
 
   private filterHeaders(
@@ -748,18 +846,14 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       return passthrough
     }
 
-    // Enabled but unconfigured. Refusing would make every non-production
-    // deployment unable to send at all, including the ones that only ever mail
-    // their own operators, so this says so loudly and sends as addressed.
+    // Enabled but unconfigured fails closed like a malformed recipient: the
+    // operator asked for a sandbox, so mail must never reach real recipients
+    // because a test recipient is missing.
     if (!sandbox.recipient) {
-      if (!PostalNotificationService.warnedAboutUnconfiguredSandbox) {
-        PostalNotificationService.warnedAboutUnconfiguredSandbox = true
-        this.logger_.info(
-          "Postal sandbox is on but no test recipient is configured, so mail is being sent to its real recipients. Set the test recipient (POSTAL_TEST_TO or the saved setting), or set POSTAL_SANDBOX=false if this environment is meant to send real mail."
-        )
-      }
-
-      return passthrough
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Postal sandbox requires one plain ASCII test recipient"
+      )
     }
 
     // A configured but malformed test recipient fails closed: the operator
@@ -811,8 +905,6 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     }
   }
 
-  private static warnedAboutUnconfiguredSandbox = false
-
   private static assertNoHeaderInjection(value: string, field: string): void {
     if (CRLF_REGEX.test(value)) {
       throw new MedusaError(
@@ -841,11 +933,13 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
     const htmlBody = input.template.html || ""
     const plainBody = input.template.text || (htmlBody ? stripHtml(htmlBody) : "")
     const customArgHeaders = normalizePostalCustomArgs(input.providerData.custom_args)
-    const filteredInputHeaders = this.checkReplyToHeaders(
+    const checkedInput = this.checkReplyToHeaders(
       this.filterHeaders(input.providerData.headers),
       input.sender.reply_to,
       `template=${input.template.template_name || "default"}`
     )
+    const effectiveReplyTo = input.sender.reply_to ?? checkedInput.replyTo
+    const filteredInputHeaders = withoutReservedSandboxHeaders(checkedInput.headers)
     const filteredCustomArgHeaders = this.filterHeaders(customArgHeaders)
     const replyToHeader: Record<string, string> =
       input.sender.reply_to && !CRLF_REGEX.test(input.sender.reply_to)
@@ -865,7 +959,7 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       cc: input.cc.length ? input.cc : undefined,
       bcc: input.bcc.length ? input.bcc : undefined,
       from: input.sender.from,
-      reply_to: input.sender.reply_to,
+      reply_to: effectiveReplyTo,
       subject: input.template.subject,
       html_body: htmlBody || undefined,
       plain_body: plainBody || undefined,

@@ -1,5 +1,12 @@
 # MedusaJS Custom Gitleaks Ignore Exceptions
-# Exact historical synthetic URL-userinfo rejection fixture only. The literal
-# was removed in 8ca34d02; MR range scanning still includes fdaa52d. Future
-# commits and every other line/path/rule continue to be scanned.
+# Exact historical synthetic URL-userinfo rejection fixtures only. MR and
+# default-branch range scanning still includes their original commits:
+# - fdaa52d: literal removed in 8ca34d02.
+# - 5057f9b (GitHub #98): four base_url rejection fixtures, rebuilt in memory
+#   in a later commit.
+# Future commits and every other line/path/rule continue to be scanned.
 fdaa52d87a359df716605fd46fabb0d89cf11a75:src/providers/postal/services/postal.test.ts:Password in URL:1082
+5057f9b8576dee224ff1669bac294e37603a9b75:src/modules/postal/loaders/sync-postal-settings.test.ts:Password in URL:143
+5057f9b8576dee224ff1669bac294e37603a9b75:src/modules/postal/loaders/sync-postal-settings.test.ts:Password in URL:191
+5057f9b8576dee224ff1669bac294e37603a9b75:src/modules/postal/settings.test.ts:Password in URL:246
+5057f9b8576dee224ff1669bac294e37603a9b75:src/workflows/steps/save-postal-settings.test.ts:Password in URL:60

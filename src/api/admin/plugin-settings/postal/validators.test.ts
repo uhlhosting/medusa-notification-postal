@@ -35,3 +35,41 @@ test("postal settings schema validates persisted URL and email formats", () => {
     false
   )
 })
+
+test("postal settings schema rejects secret-bearing URL components", () => {
+  const credentialUrl = new URL("https://postal.example.com")
+  credentialUrl.username = "synthetic-user"
+  credentialUrl.password = "synthetic-password"
+
+  for (const base_url of [
+    credentialUrl.href,
+    "https://postal.example.com?token=synthetic",
+    "https://postal.example.com#synthetic",
+    "https://postal.example.com?",
+    "https://postal.example.com#",
+  ]) {
+    assert.equal(
+      postalSettingsSchema.safeParse({ base_url }).success,
+      false
+    )
+  }
+})
+
+test("postal settings schema preserves ordinary URL paths and blank clears", () => {
+  for (const base_url of [
+    "https://postal.example.com/server/%3Fstatus",
+    "http://postal.internal.example/api",
+    "",
+  ]) {
+    assert.equal(
+      postalSettingsSchema.safeParse({ base_url }).success,
+      true
+    )
+  }
+})
+
+test("settings schema rejects a base_url with control characters", () => {
+  for (const base_url of ["https://postal.exa\tmple.com", "https://postal.example.com/a\nb", "https://postal.example.com/\u0001x"]) {
+    assert.equal(postalSettingsSchema.safeParse({ base_url }).success, false, JSON.stringify(base_url))
+  }
+})

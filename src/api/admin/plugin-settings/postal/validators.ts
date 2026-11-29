@@ -1,4 +1,5 @@
 import { z } from "@medusajs/framework/zod"
+import { isSafePostalBaseUrl } from "../../../../modules/postal/base-url"
 
 const optionalEmail = z.string().trim().max(254).refine(
   (value) => !value || z.string().email().safeParse(value).success,
@@ -6,17 +7,8 @@ const optionalEmail = z.string().trim().max(254).refine(
 )
 
 const optionalHttpUrl = z.string().trim().max(2048).refine((value) => {
-  if (!value) {
-    return true
-  }
-
-  try {
-    const url = new URL(value)
-    return url.protocol === "http:" || url.protocol === "https:"
-  } catch {
-    return false
-  }
-}, "Must be an absolute http or https URL")
+  return !value || isSafePostalBaseUrl(value)
+}, "Must use http or https without credentials, query, fragment or control characters")
 
 // The body is the non-secret settings themselves, like any Medusa update
 // route. `.strict()` rejects secret fields (`api_key`, `webhook_token`) and

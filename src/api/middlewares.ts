@@ -66,8 +66,20 @@ export const authenticatePostalWebhook = (
 }
 
 const readHeader = (req: MedusaRequest, name: string) => {
-  const value = req.headers[name]
-  return typeof value === "string" ? value : ""
+  const values: string[] = []
+  const rawHeaders = Array.isArray(req.rawHeaders) ? req.rawHeaders : []
+
+  for (let index = 0; index + 1 < rawHeaders.length; index += 2) {
+    if (rawHeaders[index].toLowerCase() === name) {
+      values.push(rawHeaders[index + 1])
+    }
+  }
+
+  if (values.length) {
+    return values.length === 1 ? values[0] : values
+  }
+
+  return req.headers[name]
 }
 
 // Optional second gate behind the URL token: when POSTAL_WEBHOOK_PUBLIC_KEY is

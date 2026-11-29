@@ -79,7 +79,7 @@ The provider options above are typically wired from environment variables. The p
 | `POSTAL_SANDBOX` | no | `true` redirects every recipient to `POSTAL_TEST_TO` (see [Sandbox mode](#sandbox-mode)). Off unless set. |
 | `MEDUSA_BACKEND_URL` | no | Origin for the absolute webhook callback URL shown in the admin (`VITE_BACKEND_URL` is the fallback). Request `Origin`/`Host`/`X-Forwarded-*` headers are never used for it. |
 
-No other variables are read. The template registry, the webhook tag prefix (`uhlhosting.medusa-notification-postal:`), the webhook events table (`postal_webhook_events`), the provider identifier (`notification-postal`) and the module name (`postalPlugin`) are fixed in code and cannot be overridden from the environment.
+Apart from the dedicated `DASHBOARD_POSTAL_ACTIVITY_*` variables of the capability-only `GET /dashboard/postal/activity` route (see [docs/dashboard-postal-activity.md](docs/dashboard-postal-activity.md)), no other variables are read. The template registry, the webhook tag prefix (`uhlhosting.medusa-notification-postal:`), the webhook events table (`postal_webhook_events`), the provider identifier (`notification-postal`) and the module name (`postalPlugin`) are fixed in code and cannot be overridden from the environment.
 
 Keep the secret variables out of logs and client-visible surfaces; the admin settings endpoint never returns them.
 
@@ -96,7 +96,7 @@ The switch is explicit and off by default, for two reasons:
 - **`NODE_ENV` cannot stand in for it.** A typical Medusa container image sets `NODE_ENV=production` in its runtime stage, so staging, preview and production are all "production" to the running process and the value carries no signal.
 - **Neither can the presence of `POSTAL_TEST_TO`.** Production sets that too — it is the recipient of the admin's *send test email* button — so defaulting to on would turn one forgotten variable in production into every customer's order confirmation landing in an internal test inbox. Silently swallowing real mail is a worse failure than the one sandbox mode prevents, so it fails closed.
 
-If sandbox mode is on but no test recipient is configured, the provider logs the misconfiguration once and sends as addressed; refusing would leave the environment unable to send anything at all. A test recipient that is set but is not one plain address (a list, a display name) fails every send instead, because the operator asked for a sandbox and mail must not fall through to real people. Sandbox log lines carry recipient counts only, never addresses.
+If sandbox mode is on but no test recipient is configured, or the one configured is not one plain address (a list, a display name), every send fails before it reaches Postal (`Postal sandbox requires one plain ASCII test recipient` or `Postal sandbox recipient must be one plain ASCII email address`): the operator asked for a sandbox, so mail must not fall through to real people. Sandbox log lines carry recipient counts only, never addresses.
 
 ### Settings persistence
 
@@ -733,6 +733,8 @@ POST /postal/webhooks/<postal-webhook-token>
 
 The exact tokenized URL (with a copy button) is shown on the Postal admin activity page once `POSTAL_WEBHOOK_TOKEN` is set. The absolute callback URL is built only from a configured backend origin (`MEDUSA_BACKEND_URL`, then `VITE_BACKEND_URL`) — request headers are never trusted for it, and when no origin is configured only the callback path is shown. The settings screen intentionally only shows the callback path so the secret stays out of the configuration surface.
 
+Postal 3.3.7 and later refuse to send webhooks to private, loopback, link-local and other reserved addresses (RFC 1918, 100.64/10, 127/8, 169.254/16, ::1, fc00::/7, fe80::/10, ...) unless the destination host or IP/CIDR range is listed in Postal's `postal.allowed_request_destinations` (env `POSTAL_ALLOWED_REQUEST_DESTINATIONS`). If your Medusa callback URL resolves to an internal address, for example a cluster-internal service, add it there; otherwise Postal never reaches Medusa and nothing is logged on the Medusa side.
+
 It accepts the Postal message status events documented by Postal:
 
 - `MessageSent`
@@ -798,7 +800,7 @@ Every `/admin` route requires an authenticated Medusa admin user (session, beare
 | `GET /admin/postal/notifications` | `limit` (1–100, default 20), `offset`, `status` (`pending`, `success`, `failure`), `q` (matches `template` or `external_id`) | `{ notifications, count, limit, offset }`, newest first |
 | `GET /admin/postal/webhooks` | `limit` (1–100, default 25), `offset`, `status`, `event_type`, `q` (matches `message_id`) | `{ events, count, limit, offset }`, newest first |
 | `GET /admin/postal/webhook-url` | | `{ webhook: { path, callback_url } }`; `404` without `POSTAL_WEBHOOK_TOKEN` |
-| `GET /admin/postal/messages/:id` | numeric Postal message id | `{ message: { id, status, details, deliveries } }`; `400` for a non-numeric id, `404` for an unknown one |
+| `GET /admin/postal/messages/:id` | numeric Postal message id | `{ message: { id, status, details, deliveries } }` (allowlisted fields); `400` for a non-numeric id, `404` for an id this plugin did not send or an unknown one |
 
 `/admin/postal/notifications` lists only notifications sent by the `postal` provider and selects `id`, `channel`, `template`, `status`, `external_id`, `provider_id` and `created_at`: never recipients, template data or provider payloads. `/admin/postal/webhooks` selects only `id`, `event_type`, `status`, `message_id`, `occurred_at` and `created_at`. Both reject any other query parameter, including `fields` and `order`.
 
