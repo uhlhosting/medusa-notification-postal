@@ -17,6 +17,11 @@
             "type": "chore",
             "scope": "deps",
             "release": "patch"
+          },
+          {
+            "type": "docs",
+            "scope": "readme",
+            "release": "patch"
           }
         ],
         "parserOpts": {
@@ -37,6 +42,7 @@
     [
       "@semantic-release/release-notes-generator",
       {
+        "host": "https://github.com",
         "parserOpts": {
           "headerPattern": "^(\\w*)(?:\\((.*)\\))?!?: (.*)$",
           "headerCorrespondence": [
@@ -52,6 +58,13 @@
         }
       }
     ],
+    [
+      "@semantic-release/changelog",
+      {
+        "changelogFile": "CHANGELOG.md",
+        "changelogTitle": "# Changelog"
+      }
+    ],
     "@semantic-release/gitlab",
     [
       "@semantic-release/npm",
@@ -63,7 +76,8 @@
       "@semantic-release/git",
       {
         "assets": [
-          "package.json"
+          "package.json",
+          "CHANGELOG.md"
         ],
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }
