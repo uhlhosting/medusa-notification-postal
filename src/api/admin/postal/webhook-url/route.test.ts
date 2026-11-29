@@ -42,8 +42,11 @@ const invokeGet = async (options: {
     scope: { resolve: () => null },
   } as any
 
-  const responseBody: any = {}
+  const responseBody: any = { headers: {} }
   const res = {
+    setHeader(key: string, value: string) {
+      responseBody.headers[key] = value
+    },
     json(payload: any) {
       responseBody.status = 200
       responseBody.payload = payload.webhook
@@ -204,4 +207,11 @@ test("admin webhook url route answers NOT_FOUND when the token is missing", asyn
       process.env.POSTAL_WEBHOOK_TOKEN = previous
     }
   }
+})
+
+test("admin webhook url route forbids caching the tokenized URL", async () => {
+  const body = await invokeGet({ token: "cache-test-token" })
+
+  assert.equal(body.headers["Cache-Control"], "no-store, private, max-age=0")
+  assert.equal(body.headers.Pragma, "no-cache")
 })

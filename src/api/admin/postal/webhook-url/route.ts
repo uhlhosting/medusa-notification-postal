@@ -34,6 +34,10 @@ export const GET = async (
     )
   }
 
+  // The URL carries the token: no browser or proxy may cache it.
+  res.setHeader("Cache-Control", "no-store, private, max-age=0")
+  res.setHeader("Pragma", "no-cache")
+
   const path = `/postal/webhooks/${encodeURIComponent(token)}`
   const origin = getConfiguredBackendOrigin()
 
