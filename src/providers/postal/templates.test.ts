@@ -210,3 +210,12 @@ test("resolvePostalTemplate caps html at 2 MiB measured in UTF-8 bytes", () => {
     "S"
   )
 })
+
+test("resolvePostalSender quotes a display name that contains RFC 5322 specials", () => {
+  const from = "no-reply@example.com"
+  assert.equal(resolvePostalSender({ from, from_name: "Example Store, Inc." }).from, '"Example Store, Inc." <no-reply@example.com>')
+  assert.equal(resolvePostalSender({ from, from_name: "Shop: Sales" }).from, '"Shop: Sales" <no-reply@example.com>')
+  assert.equal(resolvePostalSender({ from, from_name: 'A "q" \\ b' }).from, '"A \\"q\\" \\\\ b" <no-reply@example.com>')
+  assert.equal(resolvePostalSender({ from, from_name: "Postal Admin" }).from, "Postal Admin <no-reply@example.com>")
+  assert.equal(resolvePostalSender({ from, from_name: "M\u00fcller Shop" }).from, "M\u00fcller Shop <no-reply@example.com>")
+})
