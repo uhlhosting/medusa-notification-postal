@@ -93,7 +93,12 @@ export const buildPostalTestNotifications = ({
     custom_args: { ...(body.custom_args || {}) },
   }
 
-  return to.map((recipient) => ({
+  // One notification per `to` recipient, and the provider sends each one's
+  // cc/bcc: attach the copies to the first only, or every cc/bcc address
+  // receives one copy per recipient.
+  const withoutCopies = { ...providerData, cc: undefined, bcc: undefined }
+
+  return to.map((recipient, index) => ({
     to: recipient,
     channel: "email",
     template,
@@ -102,6 +107,6 @@ export const buildPostalTestNotifications = ({
     // run does not send twice, a new test always does (invariant 16).
     idempotency_key: `postal:test:${run_id}:${template}:${recipient}`,
     content,
-    provider_data: providerData,
+    provider_data: index === 0 ? providerData : withoutCopies,
   }))
 }

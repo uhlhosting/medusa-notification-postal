@@ -159,3 +159,16 @@ test("the sender is always the configured one", () => {
   assert.equal(notification.from, undefined)
   assert.equal("from" in providerDataOf(notification), false)
 })
+
+test("cc and bcc ride on the first recipient's notification only", () => {
+  const notifications = buildPostalTestNotifications({
+    ...base,
+    to: ["a@example.com", "b@example.com", "c@example.com"],
+    body: { template: "postal-admin-test", cc: ["copy@example.com"], bcc: "audit@example.com" },
+  })
+
+  assert.deepEqual(
+    notifications.map((n) => [providerDataOf(n).cc, providerDataOf(n).bcc]),
+    [[["copy@example.com"], "audit@example.com"], [undefined, undefined], [undefined, undefined]]
+  )
+})
