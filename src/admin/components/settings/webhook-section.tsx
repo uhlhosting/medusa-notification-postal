@@ -8,7 +8,11 @@ import { SecretStatusBadge } from "../common/secret-status-badge"
 // The callback URL embeds the webhook token, so the settings surface names
 // the path pattern only and links to the Activity page, the one place that
 // shows the full URL (AGENTS.md invariants 8 and 24).
-const WEBHOOK_CALLBACK_PATTERN = "/postal/webhooks/<token>"
+//
+// The pattern is wider than the value column of the side section (188px at
+// 1280px), so it is written in two parts and wraps between them, after the
+// last slash, never inside "<token>".
+const WEBHOOK_CALLBACK_PATTERN = ["/postal/webhooks/", "<token>"] as const
 
 type WebhookSectionProps = {
   settings?: AdminPostalSettingsResponse["settings"]
@@ -27,7 +31,13 @@ export const WebhookSection = ({ settings }: WebhookSectionProps) => {
       </div>
       <SectionRow
         title={t("webhook.fields.path")}
-        value={<Code className="break-all">{WEBHOOK_CALLBACK_PATTERN}</Code>}
+        value={
+          <Code className="flex-wrap">
+            {WEBHOOK_CALLBACK_PATTERN.map((part) => (
+              <span key={part}>{part}</span>
+            ))}
+          </Code>
+        }
       />
       <SectionRow
         title={t("webhook.fields.token")}

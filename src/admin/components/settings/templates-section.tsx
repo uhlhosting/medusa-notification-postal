@@ -18,6 +18,7 @@ import {
   type PostalTemplateAudience,
   type PostalTemplateReferenceRow,
 } from "../../lib/template-reference"
+import { TruncatedText } from "../common/truncated-text"
 import {
   TEMPLATES_TABLE_PREFIX,
   toFilterValues,
@@ -32,6 +33,37 @@ const AUDIENCE_COLOR: Record<
   ops: "orange",
   shared: "grey",
 }
+
+/**
+ * The widest the template column gets. Its two lines are free text (the
+ * German purposes run to 363px); a line that is cut shows its whole text as
+ * a tooltip (`TruncatedText`).
+ *
+ * The table has to fit the main column of the settings page, which is the
+ * narrowest where the page is two columns: 580px at 1280px. Beside the
+ * template the audience needs 147px, the events 249px and the row actions
+ * 52px, so:
+ *
+ * - below `xl` the page is one column and the card at least 744px (at
+ *   768px): all four are drawn, 688px;
+ * - from `xl` to `2xl` the card is 580px to 835px: the audience is not drawn
+ *   (`TEMPLATES_CONTAINER_CLASS`), 541px. The filter of the table and the
+ *   preview of a template still name it;
+ * - from `2xl` (1536px) the card is 836px: all four again.
+ *
+ * The source of a template is not a column: with it the table fits none of
+ * these widths. The preview of a template shows it.
+ */
+export const TEMPLATE_COLUMN_MAX = 240
+
+/**
+ * The class of the section's `Container`. `@medusajs/ui` gives a cell no
+ * class of its column, so the audience is named by its place, the second
+ * column. One literal string: the host's Tailwind finds it by scanning the
+ * built plugin.
+ */
+export const TEMPLATES_CONTAINER_CLASS =
+  "divide-y p-0 xl:max-2xl:[&_tr>:nth-child(2)]:hidden"
 
 const columnHelper = createDataTableColumnHelper<PostalTemplateReferenceRow>()
 const filterHelper = createDataTableFilterHelper<PostalTemplateReferenceRow>()
@@ -118,14 +150,15 @@ export const TemplatesSection = () => {
     () => [
       columnHelper.accessor("template", {
         header: t("templates.columns.template"),
+        maxSize: TEMPLATE_COLUMN_MAX,
         cell: ({ getValue }) => (
           <div className="flex min-w-0 flex-col py-2">
-            <Text size="small" leading="compact" weight="plus">
+            <TruncatedText weight="plus">
               {t(`templates.items.${getValue()}.label`)}
-            </Text>
-            <Text size="small" leading="compact" className="text-ui-fg-subtle">
+            </TruncatedText>
+            <TruncatedText className="text-ui-fg-subtle">
               {t(`templates.items.${getValue()}.purpose`)}
-            </Text>
+            </TruncatedText>
           </div>
         ),
       }),
@@ -155,14 +188,6 @@ export const TemplatesSection = () => {
           )
         },
       }),
-      columnHelper.accessor("source", {
-        header: t("templates.columns.source"),
-        cell: ({ getValue }) => (
-          <Text size="small" leading="compact">
-            {t(`templates.source.${getValue()}`)}
-          </Text>
-        ),
-      }),
       columnHelper.display({
         id: "actions",
         cell: ({ row }) => <RowActions row={row.original} />,
@@ -172,7 +197,7 @@ export const TemplatesSection = () => {
   )
 
   return (
-    <Container className="divide-y p-0">
+    <Container className={TEMPLATES_CONTAINER_CLASS}>
       <DataTable
         data={visibleRows}
         columns={columns}

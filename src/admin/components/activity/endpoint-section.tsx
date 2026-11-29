@@ -52,7 +52,7 @@ export const EndpointSection = () => {
       <>
         <SectionRow
           title={t("endpoint.url")}
-          value={<Code className="break-all">{url}</Code>}
+          value={<Code className="[overflow-wrap:anywhere]">{url}</Code>}
           actions={<Copy content={url} />}
         />
         {!webhook.callback_url && (
