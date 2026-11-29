@@ -96,7 +96,7 @@ The switch is explicit and off by default, for two reasons:
 - **`NODE_ENV` cannot stand in for it.** A typical Medusa container image sets `NODE_ENV=production` in its runtime stage, so staging, preview and production are all "production" to the running process and the value carries no signal.
 - **Neither can the presence of `POSTAL_TEST_TO`.** Production sets that too — it is the recipient of the admin's *send test email* button — so defaulting to on would turn one forgotten variable in production into every customer's order confirmation landing in an internal test inbox. Silently swallowing real mail is a worse failure than the one sandbox mode prevents, so it fails closed.
 
-If sandbox mode is on but no test recipient is configured, the provider logs the misconfiguration once and sends as addressed; refusing would leave the environment unable to send anything at all. A test recipient that is set but is not one plain address (a list, a display name) fails every send instead, because the operator asked for a sandbox and mail must not fall through to real people. Sandbox log lines carry recipient counts only, never addresses.
+If sandbox mode is on but no test recipient is configured, or the one configured is not one plain address (a list, a display name), every send fails before it reaches Postal (`Postal sandbox requires one plain ASCII test recipient` or `Postal sandbox recipient must be one plain ASCII email address`): the operator asked for a sandbox, so mail must not fall through to real people. Sandbox log lines carry recipient counts only, never addresses.
 
 ### Settings persistence
 

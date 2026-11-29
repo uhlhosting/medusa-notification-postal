@@ -1012,7 +1012,7 @@ test("sandbox leaves recipients alone when it is off", async () => {
   assert.equal(calls[0]?.body.headers?.["X-Postal-Sandbox"], undefined)
 })
 
-test("sandbox without a recipient sends as addressed rather than failing", async () => {
+test("sandbox without a recipient fails closed instead of mailing real recipients", async () => {
   const calls = captureSend()
 
   await withEnv(
@@ -1020,17 +1020,17 @@ test("sandbox without a recipient sends as addressed rather than failing", async
     async () => {
       // The test recipient is resolved when the provider is constructed.
       const service = createService()
-      await service.send({
-        to: ["customer@example.com"],
-        content: { subject: "Ihre Bestellung", text: "Danke" },
-      } as never)
+      await assert.rejects(
+        service.send({
+          to: ["customer@example.com"],
+          content: { subject: "Ihre Bestellung", text: "Danke" },
+        } as never),
+        /Postal sandbox requires one plain ASCII test recipient/
+      )
     }
   )
 
-  // Refusing here would leave a misconfigured environment unable to send at
-  // all; the provider logs the misconfiguration instead.
-  assert.deepEqual(calls[0]?.body.to, ["customer@example.com"])
-  assert.equal(calls[0]?.body.headers?.["X-Postal-Sandbox"], undefined)
+  assert.equal(calls.length, 0)
 })
 
 test("sandbox refuses a recipient that would inject a header", async () => {

@@ -742,18 +742,14 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       return passthrough
     }
 
-    // Enabled but unconfigured. Refusing would make every non-production
-    // deployment unable to send at all, including the ones that only ever mail
-    // their own operators, so this says so loudly and sends as addressed.
+    // Enabled but unconfigured fails closed like a malformed recipient: the
+    // operator asked for a sandbox, so mail must never reach real recipients
+    // because a test recipient is missing.
     if (!sandbox.recipient) {
-      if (!PostalNotificationService.warnedAboutUnconfiguredSandbox) {
-        PostalNotificationService.warnedAboutUnconfiguredSandbox = true
-        this.logger_.info(
-          "Postal sandbox is on but no test recipient is configured, so mail is being sent to its real recipients. Set the test recipient (POSTAL_TEST_TO or the saved setting), or set POSTAL_SANDBOX=false if this environment is meant to send real mail."
-        )
-      }
-
-      return passthrough
+      throw new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "Postal sandbox requires one plain ASCII test recipient"
+      )
     }
 
     // A configured but malformed test recipient fails closed: the operator
@@ -804,8 +800,6 @@ export class PostalNotificationService extends AbstractNotificationProviderServi
       subjectPrefix,
     }
   }
-
-  private static warnedAboutUnconfiguredSandbox = false
 
   private static assertNoHeaderInjection(value: string, field: string): void {
     if (CRLF_REGEX.test(value)) {
