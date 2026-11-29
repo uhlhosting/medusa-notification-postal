@@ -1,0 +1,29 @@
+name: Mirror guard
+
+# GitHub is a read-only mirror of the canonical GitLab project: changes reach
+# main only through the GitLab mirror job (AGENTS.md, Publish rule 8). A pull
+# request merged here would diverge from GitLab and block or be lost in the next
+# mirror push, so every pull request is closed with a pointer to GitLab.
+#
+# pull_request_target runs in the base repository with a token that can close
+# the pull request. It never checks out or runs the pull request's code; it
+# only reads the number from the event.
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr close "$PR_NUMBER" --repo "$REPO" --comment "This repository is a read-only mirror of the canonical GitLab project, so pull requests are not merged here: a change merged on GitHub would diverge from GitLab. Please propose the change as a GitLab merge request; it reaches this mirror after it is merged and released there."
